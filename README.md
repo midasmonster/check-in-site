@@ -1,1 +1,550 @@
-# check-in-site
+# V1 Spotting
+
+The website and application platform for **V1 Spotting** — an aviation spotting
+and photography community.
+
+Instagram: [@v1_spotting](https://www.instagram.com/v1_spotting/)
+
+A visitor arrives from Instagram, meets the brand, sees the latest aviation
+content, and applies to join. An administrator signs in to a private console,
+reviews applications, and every decision is recorded. Instagram content
+mirrors itself automatically every 24 hours through Meta's official API.
+
+---
+
+## Contents
+
+1. [Stack](#stack)
+2. [Quick start](#quick-start)
+3. [Supabase setup](#supabase-setup)
+4. [Creating the first administrator](#creating-the-first-administrator)
+5. [Instagram integration](#instagram-integration)
+6. [Scheduled sync](#scheduled-sync)
+7. [Deployment](#deployment)
+8. [Security model](#security-model)
+9. [Testing](#testing)
+10. [Project structure](#project-structure)
+11. [Design system](#design-system)
+12. [Replacing the logo](#replacing-the-logo)
+
+---
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Framework | Next.js 16 (App Router, React 19, Turbopack) |
+| Language | TypeScript, `strict` + `noUncheckedIndexedAccess` |
+| Styling | Tailwind CSS v4 (CSS-first theme, no config file) |
+| Components | Vendored shadcn/ui-style primitives on Radix |
+| Database | Supabase Postgres with Row Level Security |
+| Auth | Supabase Auth (HttpOnly cookie sessions) |
+| Storage | Supabase Storage (cached Instagram media) |
+| Validation | Zod 4 — the same schemas run on client and server |
+| Content | Instagram Graph API (official; no scraping) |
+
+---
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env.local     # then fill it in — see the comments in the file
+npm run dev
+```
+
+Open <http://localhost:3000>.
+
+**The site runs before anything is configured.** With an empty `.env.local` the
+public pages render, the Instagram section shows a designed empty state, and the
+admin dashboard tells you exactly which environment variables are missing. Only
+the parts that genuinely need a credential are unavailable.
+
+### Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
+| `npm run verify` | typecheck + lint + build — run this before pushing |
+
+---
+
+## Supabase setup
+
+### 1. Create the project
+
+Create a project at <https://supabase.com/dashboard>, then copy the three values
+from **Project Settings → API** into `.env.local` (see `.env.example`).
+
+### 2. Run the migrations
+
+Either with the CLI:
+
+```bash
+npm install -g supabase
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
+
+…or by pasting each file from `supabase/migrations/` into the SQL editor **in
+filename order**:
+
+| Migration | Contents |
+| --- | --- |
+| `…0001_init_schema.sql` | Enums, all 9 tables, indexes, constraints, triggers; enables RLS and revokes the default grants |
+| `…0002_functions.sql` | Authorization helpers, reference allocation, rate limiting, audit, and every privileged RPC |
+| `…0003_rls.sql` | The Row Level Security policies |
+| `…0004_seed_settings.sql` | Default operational settings |
+| `…0005_storage.sql` | The `instagram-media` bucket and its policies |
+| `…0006_admin_bootstrap.sql` | Administrator provisioning and management functions |
+
+### 3. Turn off public sign-ups
+
+**Authentication → Sign In / Providers → Email → disable "Allow new users to
+sign up".**
+
+This is defence in depth rather than the control itself: a Supabase user with no
+row in `admin_profiles` already has zero privileges. Disabling sign-ups simply
+removes the ability to create accounts you did not intend.
+
+### Schema
+
+```
+admin_profiles              one row per administrator; its existence IS the grant
+applications                membership applications
+application_notes           internal reviewer notes (never applicant-visible)
+application_status_history  append-only record of every transition
+instagram_posts             mirror of @v1_spotting media
+instagram_sync_logs         one row per sync attempt
+system_settings             operational switches (never credentials)
+audit_logs                  append-only administrative audit trail
+rate_limits                 fixed-window counters, keyed by salted hash
+```
+
+Every table uses UUID primary keys, `created_at` / `updated_at` timestamps
+maintained by a trigger, explicit `ON DELETE` rules on every foreign key, and
+CHECK constraints mirroring the Zod schemas.
+
+---
+
+## Creating the first administrator
+
+Administrator access is granted by the **existence of a row in
+`admin_profiles`**. There is deliberately no trigger that creates one on
+sign-up, and no self-service registration anywhere in the application.
+
+**Step 1 — create the auth user.**
+Supabase Dashboard → **Authentication → Users → Add user**. Set an email and a
+strong password, and tick *Auto Confirm User*.
+
+**Step 2 — grant administrator access.**
+SQL editor:
+
+```sql
+select public.promote_to_admin('you@example.com', 'super_admin', 'Your Name');
+```
+
+Sign in at `/admin/login`.
+
+Afterwards, a super admin can promote, demote and suspend other administrators
+from **Admin → Settings**. To do it in SQL:
+
+```sql
+select public.promote_to_admin('reviewer@example.com', 'admin');
+select public.revoke_admin('former-reviewer@example.com');  -- deactivates
+```
+
+A super admin cannot demote or deactivate themselves — the database refuses it —
+so the last super admin can never lock everyone out.
+
+---
+
+## Instagram integration
+
+This uses the **official Instagram Graph API**. There is no HTML scraping, no
+headless browser, and no unofficial third-party service anywhere in the
+codebase — those approaches break Meta's terms and stop working without notice.
+
+### What you need
+
+1. **A professional account.** `@v1_spotting` must be a Business or Creator
+   account: Instagram app → Settings → Account type and tools → *Switch to
+   professional account*. A personal account cannot be read by the API at all.
+
+2. **A Meta app.** <https://developers.facebook.com/apps> → *Create app* →
+   **Other** → **Business** → add the **Instagram** product.
+
+3. **Permissions.** Under *Instagram → API setup with Instagram login*, add
+   `@v1_spotting` and request **`instagram_business_basic`** — the minimum scope
+   needed to read your own media.
+
+4. **A long-lived token.** Generate one in the same screen. It is valid for
+   **60 days** and can be refreshed once it is at least 24 hours old.
+
+Put the token in `INSTAGRAM_ACCESS_TOKEN` and the numeric account id in
+`INSTAGRAM_USER_ID`. **Admin → Instagram** then shows *Connected* along with the
+resolved account handle.
+
+### What gets stored
+
+Post id, caption, media type, media URL, thumbnail, permalink and timestamp.
+The Instagram media id has a unique index, and all writes go through
+`upsert_instagram_post()` — so the sync is idempotent and **cannot** create a
+duplicate, even if two runs overlap.
+
+Meta's CDN URLs are short-lived signed links. Each sync therefore copies up to
+12 images into Supabase Storage, so the grid keeps working long after the
+original URL expires. If an image cannot be cached the post still displays,
+falling back to the CDN URL and then to a typographic card.
+
+### Keeping the token alive
+
+Long-lived Instagram Login tokens expire after 60 days. Refresh before then:
+
+```
+GET https://graph.instagram.com/refresh_access_token
+      ?grant_type=ig_refresh_token
+      &access_token=<current-token>
+```
+
+Meta returns a **new** token string. Update `INSTAGRAM_ACCESS_TOKEN` in your
+hosting environment and redeploy. A running process cannot rewrite its own
+environment, which is why this step is manual by design.
+
+If the token expires, **Admin → Instagram** shows *Needs attention* with the
+specific remedy, the public site keeps serving the last successful sync, and
+nothing breaks for visitors.
+
+---
+
+## Scheduled sync
+
+`vercel.json` registers a daily cron:
+
+```json
+{ "path": "/api/cron/instagram-sync", "schedule": "17 3 * * *" }
+```
+
+03:17 UTC — deliberately off the hour, because everything on the internet fires
+at :00.
+
+The endpoint requires `Authorization: Bearer $CRON_SECRET`, compared in constant
+time. Vercel sends this automatically when `CRON_SECRET` is in the project
+environment. **If `CRON_SECRET` is unset the endpoint refuses every request** —
+it fails closed.
+
+On another host, call it from any scheduler:
+
+```bash
+curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
+  https://your-domain.com/api/cron/instagram-sync
+```
+
+A failed sync returns HTTP 200 with `ok: false`. The job ran correctly; it was
+Instagram that was unavailable, and a 5xx would only make the scheduler retry a
+call that will fail identically. The failure is recorded in
+`instagram_sync_logs` and surfaced in the dashboard.
+
+Administrators can also run it on demand with **Sync Instagram Now**, which
+requires an admin session and is capped at four runs per fifteen minutes.
+
+---
+
+## Deployment
+
+### Vercel
+
+1. Import the repository.
+2. Add every variable from `.env.example` under **Settings → Environment
+   Variables**. `NEXT_PUBLIC_SITE_URL` must be your real production origin.
+3. Deploy. The cron in `vercel.json` registers automatically.
+4. Run the migrations against your production Supabase project.
+5. Create the first administrator (above).
+
+### Anywhere else
+
+Standard Next.js: `npm run build && npm start` behind a TLS-terminating proxy.
+Two requirements:
+
+- The proxy must set `X-Forwarded-For`, or rate limiting degrades to
+  per-instance rather than per-origin.
+- Register the cron yourself (see above).
+
+### Post-deploy checklist
+
+- [ ] `/` loads and the entry experience appears
+- [ ] `/admin` redirects to `/admin/login`
+- [ ] You can sign in, and signing out returns you to the login screen
+- [ ] **Admin → Dashboard** shows *Deployment configuration: All configured*
+- [ ] **Sync Instagram Now** succeeds and posts appear on `/latest`
+- [ ] A test application submits and is visible in the console
+- [ ] `/application-status` finds that application with its reference + email
+- [ ] `curl -I https://your-domain.com` shows the CSP and HSTS headers
+
+---
+
+## Security model
+
+Security is structural here, not a layer of checks bolted on top. Each
+protection below is independent — no single one of them is load-bearing.
+
+### Authorization
+
+Authority comes from exactly one place: **an active row in `admin_profiles`
+matching a Supabase-verified session user.** No JWT claim, cookie value, request
+header, URL parameter or client flag is ever trusted.
+
+Three independent gates guard the console:
+
+1. **Proxy** (`src/proxy.ts`) — redirects unauthenticated traffic away from
+   `/admin`. A convenience; deleting it would make the UI worse, not less safe.
+2. **Server guards** — every admin page calls `requireAdminPage()`, every admin
+   API route calls `requireAdminApi()`. A direct `curl` still gets 401.
+3. **Row Level Security** — every table denies by default. Even with an
+   application-level bug, a non-admin session gets zero rows.
+
+Session validation uses `supabase.auth.getUser()`, which verifies the token
+against the Auth server rather than trusting the cookie's contents.
+
+### Database
+
+- RLS enabled on all 9 tables, with the permissive default grants **revoked**.
+- Anonymous visitors can read exactly two things: published Instagram posts and
+  settings flagged `is_public`. Nothing else.
+- No browser role can write to `applications`, `application_notes`,
+  `application_status_history` or `audit_logs` — ever. Those writes happen only
+  through `SECURITY DEFINER` functions granted to `service_role` alone.
+- Every function pins `search_path` so it cannot be hijacked.
+- `ALTER DEFAULT PRIVILEGES` ensures new tables are not silently exposed.
+
+### Applicant data
+
+- Status lookup needs the reference **and** the matching email, and returns five
+  fields. The SQL function cannot return more.
+- Unknown reference, wrong email and malformed input all produce the **same**
+  message, and the endpoint pads its response to a constant floor so a hit and
+  a miss cannot be told apart by timing.
+- References are `V1-` plus 8 unambiguous characters — 32⁸ ≈ 1.1 × 10¹² — and
+  lookups are capped at 8 per 10 minutes and 40 per day.
+- Rejection reasons reach an applicant only when an administrator explicitly
+  publishes one.
+- Internal notes have no applicant-facing path at all.
+
+### Input
+
+- The same Zod schemas run in the browser and on the server. Only the server's
+  verdict counts.
+- Every value is normalised (NFKC), stripped of control characters, Unicode
+  bidi overrides and zero-width characters, then length-bounded — before it
+  reaches a database whose CHECK constraints enforce the same bounds again.
+- CSV exports neutralise spreadsheet formula injection.
+- Bodies are capped at 64 KB and must be `application/json`.
+
+### Requests
+
+- Every state-changing endpoint verifies `Origin` (CSRF), on top of
+  `SameSite=Lax` HttpOnly cookies.
+- Rate limits are durable in Postgres, so they hold across serverless
+  instances, with an in-process fallback if the database is unreachable.
+- Keys are HMAC'd: `rate_limits` never contains a raw IP or email.
+- Failed validation does not spend the submission budget; only genuine
+  submissions do.
+
+### Secrets
+
+- `src/lib/env.ts` starts with `import 'server-only'` — it is a **build error**
+  for client code to reach a secret. This is enforced by the compiler, and it
+  caught a real leak during development.
+- No screen displays a credential; no endpoint returns one.
+- Instagram and Graph errors pass through `redactSecrets()` before they are
+  logged or stored.
+- The admin dashboard reports only whether a variable is *present*, by name.
+
+### Headers
+
+Static headers in `next.config.ts`; a per-request nonce-based CSP in
+`src/proxy.ts`:
+
+```
+Content-Security-Policy      per-request nonce + strict-dynamic
+Strict-Transport-Security    max-age=63072000; includeSubDomains; preload
+X-Frame-Options              DENY          (plus frame-ancestors 'none')
+X-Content-Type-Options       nosniff
+Referrer-Policy              strict-origin-when-cross-origin
+Permissions-Policy           camera, microphone, geolocation… all denied
+Cross-Origin-Opener-Policy   same-origin
+```
+
+> **Trade-off, stated plainly.** A nonce-based CSP requires per-request HTML,
+> so pages are server-rendered rather than statically prerendered. Caching was
+> moved down to the data layer instead (`unstable_cache` with tag revalidation),
+> which keeps database load flat. Given that security was a first-class
+> requirement and most pages are database-driven anyway, this was the right
+> side of the trade — but it is a deliberate choice, not an accident.
+
+### Audit trail
+
+Sign-in, failed sign-in, sign-out, application viewed, approved, rejected, set
+under review, note added, deleted, exported, sync started and finished, post
+visibility changed, settings changed, role changed.
+
+Status changes, notes and deletions are audited **inside the same transaction**
+as the change, so an audit row can never be missing for a write that happened.
+Deletion audits capture a snapshot first, so the record survives the row.
+
+Passwords, tokens and keys are never logged.
+
+---
+
+## Testing
+
+### Row Level Security
+
+A complete, runnable suite lives at `supabase/tests/rls_verification.sql`. It
+seeds fixtures, asserts 25 guarantees as `anon`, as a signed-in non-admin, as an
+admin and as a super admin, then **rolls back** — safe against a real project.
+
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/rls_verification.sql
+```
+
+It verifies that anonymous visitors can read published posts but not hidden
+ones, applications, notes, history, audit logs or the admin directory; that no
+privileged RPC is callable with the anon key; that a signed-in non-admin sees
+nothing extra; that one applicant cannot reach another's application; that an
+admin can read but cannot write directly; that an ordinary admin cannot
+self-promote; that a super admin cannot lock themselves out; that the status
+lookup needs both reference and email; and that duplicates are refused by the
+database itself.
+
+Every assertion prints `PASS` or aborts the run.
+
+### Application and build
+
+```bash
+npm run verify     # typecheck + lint + production build
+```
+
+### What was verified at runtime
+
+Against a production build, with the results that shaped the final code:
+
+| Check | Result |
+| --- | --- |
+| All 12 public routes | 200; `/nonexistent` → 404 |
+| Security headers | All present |
+| CSP nonce | All 21 script tags carried it |
+| `/admin`, `/admin/*` unauthenticated | 307 → `/admin/login`, `next` preserved |
+| Admin APIs without a session | 401, even with a valid `Origin` |
+| Cross-origin POST | 403 |
+| POST with no `Origin` | 403 |
+| Cron without / with a wrong secret | 401 |
+| Cron with the correct secret | 200 |
+| `GET` on POST-only routes | 405 |
+| Empty submission | 422 naming all 13 fields |
+| Honeypot filled | Generic 400, no field hint |
+| Submitted instantly | Generic 400 |
+| Rate limiting | 429 with `Retry-After` |
+| Status lookup: hit / miss / malformed | Identical body, ~410 ms each |
+| Every page with the database unreachable | 200, designed empty states |
+
+---
+
+## Project structure
+
+```
+src/
+  app/
+    (site)/              public website — no authentication anywhere
+    admin/
+      login/             sign-in (outside the authenticated shell)
+      (dashboard)/       console — auth enforced in the layout
+    api/
+      applications/      public submission + status lookup
+      admin/             admin-only; each route authorises independently
+      cron/              scheduled sync, shared-secret protected
+  components/
+    brand/               logo, Instagram glyph
+    ui/                  design-system primitives
+    site/                public marketing sections
+    apply/               the four-step application
+    admin/               console-specific components
+  lib/
+    supabase/            server (RLS) · public (cacheable) · admin (privileged)
+    instagram/           Graph client · sync engine · error normalisation
+    env.ts               server-only configuration accessor
+    auth.ts              the authorization guards
+    validation.ts        Zod schemas shared by client and server
+    rate-limit.ts        durable fixed-window limiter
+    sanitize.ts          normalisation, redaction, CSV escaping
+  proxy.ts               CSP nonce + session refresh + admin redirect
+supabase/
+  migrations/            ordered, idempotent SQL
+  tests/                 the RLS verification suite
+```
+
+### Pages
+
+| Public | Admin |
+| --- | --- |
+| `/` | `/admin/login` |
+| `/about` | `/admin` |
+| `/latest` | `/admin/applications` |
+| `/apply` | `/admin/applications/[id]` |
+| `/apply/submitted` | `/admin/instagram` |
+| `/application-status` | `/admin/settings` |
+| `/privacy`, `/terms` | |
+
+---
+
+## Design system
+
+Monochrome and deliberately restrained: black, off-white, and a single grey
+ramp. **No blue anywhere.** The only colour in the product is four small status
+dots in the admin console, and status is always spelled out in words too, so
+nothing depends on colour alone.
+
+The rhythm comes from alternating full-bleed black and bone sections rather than
+from gradients or cards-on-cards. Structure comes from hairlines. Emphasis comes
+from type: Inter for text, JetBrains Mono for data, references and timestamps —
+the aviation-instrument detail that keeps the product from reading as generic.
+
+Tokens live in `src/app/globals.css` under Tailwind v4's `@theme`. Motion is
+150–400 ms with a single easing curve, and `prefers-reduced-motion` is honoured
+globally in one place rather than per-component.
+
+Accessibility: semantic HTML, one consistent focus ring, labelled controls,
+`aria-live` for async results, 44 px minimum touch targets, `aria-sort` on
+sortable table headers, and a skip link. The scroll-reveal animation degrades to
+"visible" without JavaScript via `@media (scripting: none)`, so no content can
+ever be trapped invisible.
+
+---
+
+## Replacing the logo
+
+The mark is drawn inline so it inherits `currentColor` and works unchanged on
+both the black canvas and the light bands.
+
+To drop in the official artwork:
+
+1. Replace the two `<path>` elements in `src/components/brand/logo.tsx`
+   (keep `fill="currentColor"`; update the `viewBox` to match your file).
+2. Replace `public/brand/v1-spotting-mark.svg` and
+   `public/brand/v1-spotting-lockup.svg`.
+3. Replace `src/app/icon.svg` and `src/app/apple-icon.svg` (favicons).
+4. Update the inline `<svg>` in `src/app/opengraph-image.tsx` (social cards) and
+   in `src/app/global-error.tsx`.
+
+Nothing else references the mark.
+
+---
+
+## Licence
+
+All rights reserved. Photographs shared through V1 Spotting remain the copyright
+of the photographers who made them.
