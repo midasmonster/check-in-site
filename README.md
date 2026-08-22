@@ -256,7 +256,26 @@ requires an admin session and is capped at four runs per fifteen minutes.
 
 ## Deployment
 
-### Vercel
+### One click
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmidasmonster%2Fcheck-in-site%2Ftree%2Fclaude%2Fv1-spotting-platform-cwxqcf&env=NEXT_PUBLIC_SITE_URL,NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY,CRON_SECRET,APP_HASH_SALT&envDescription=Supabase%20credentials%20plus%20two%20generated%20secrets%20-%20see%20.env.example&envLink=https%3A%2F%2Fgithub.com%2Fmidasmonster%2Fcheck-in-site%2Fblob%2Fclaude%2Fv1-spotting-platform-cwxqcf%2F.env.example&project-name=v1-spotting&repository-name=v1-spotting)
+
+Vercel will prompt for the six variables it needs. If the repository is
+private, import it from your Vercel dashboard instead — the steps below are
+identical from that point.
+
+Generate the two secrets first:
+
+```bash
+openssl rand -base64 32   # CRON_SECRET
+openssl rand -base64 32   # APP_HASH_SALT
+```
+
+Instagram is intentionally not in that list: the site deploys and works
+without it, and you can add `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID`
+later without touching anything else.
+
+### Vercel, step by step
 
 1. Import the repository.
 2. Add every variable from `.env.example` under **Settings → Environment

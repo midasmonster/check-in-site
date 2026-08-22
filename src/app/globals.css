@@ -385,6 +385,14 @@
     background: #fff;
     color: #000;
   }
+
+  /* Scroll-revealed sections have never intersected the viewport when a page
+     is printed, so without this the printout comes out mostly blank. */
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
   [data-print-hide] {
     display: none !important;
   }

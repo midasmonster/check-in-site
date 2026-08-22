@@ -2,7 +2,7 @@
   "name": "v1-spotting",
   "version": "1.0.0",
   "private": true,
-  "description": "V1 Spotting \u2014 aviation spotting and photography community platform.",
+  "description": "V1 Spotting — aviation spotting and photography community platform.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/midasmonster/check-in-site.git"
@@ -44,6 +44,7 @@
     "@types/react-dom": "^19.2.4",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.3.2",
+    "playwright": "^1.62.1",
     "postcss": "^8.5.26",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3"

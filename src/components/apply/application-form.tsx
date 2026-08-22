@@ -18,6 +18,7 @@ import {
   type FieldConfig,
 } from '@/components/apply/fields';
 import { applicationStepSchemas, fieldErrors } from '@/lib/validation';
+import { normalizeInstagramHandle } from '@/lib/sanitize';
 import { communityRules } from '@/lib/site';
 import { cn } from '@/lib/utils';
 
@@ -155,10 +156,19 @@ export function ApplicationForm({ rulesVersion }: { rulesVersion: number }) {
     return false;
   }
 
-  function goTo(index: number) {
+  /**
+   * Moves to a step.
+   *
+   * `preserveErrors` matters: when we jump to a step *because* validation
+   * failed there, clearing the errors on the way would wipe the very message
+   * that explains why nothing happened.
+   */
+  function goTo(index: number, options?: { preserveErrors?: boolean }) {
     setStep(index);
-    setErrors({});
-    setFormError(null);
+    if (!options?.preserveErrors) {
+      setErrors({});
+      setFormError(null);
+    }
     window.requestAnimationFrame(() => {
       headingRef.current?.focus();
       headingRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -185,7 +195,7 @@ export function ApplicationForm({ rulesVersion }: { rulesVersion: number }) {
     for (let index = 0; index < APPLY_STEPS.length; index += 1) {
       if (!validateStep(index)) {
         setFurthest((current) => Math.max(current, index));
-        goTo(index);
+        goTo(index, { preserveErrors: true });
         return;
       }
     }
@@ -223,7 +233,7 @@ export function ApplicationForm({ rulesVersion }: { rulesVersion: number }) {
             ...Object.keys(details).map((key) => FIELD_STEP[key] ?? 0)
           );
           setFurthest((current) => Math.max(current, earliest));
-          goTo(earliest);
+          goTo(earliest, { preserveErrors: true });
           focusFirstError(details);
         }
 
@@ -469,6 +479,18 @@ function ApplicationField({
             inputMode={field.inputMode}
             invalid={Boolean(error)}
             onChange={(event) => onChange(event.target.value)}
+            // Paste a profile URL and see it become the bare handle, so what
+            // is displayed is what actually gets submitted.
+            onBlur={
+              field.name === 'instagramUsername'
+                ? (event) => {
+                    const normalised = normalizeInstagramHandle(
+                      event.target.value
+                    );
+                    if (normalised !== event.target.value) onChange(normalised);
+                  }
+                : undefined
+            }
           />
         )
       }

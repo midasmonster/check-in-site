@@ -59,7 +59,24 @@ export function Reveal({
     }
 
     io.observe(node);
-    return () => io.unobserve(node);
+
+    /*
+     * Safety valve. The CSS hides these elements until the observer releases
+     * them, so anything that stops the observer from ever firing would leave
+     * real content permanently invisible. This guarantees that cannot happen:
+     * whatever else goes wrong, the content appears.
+     */
+    const failsafe = window.setTimeout(() => {
+      if (node.getAttribute('data-reveal') !== 'shown') {
+        node.setAttribute('data-reveal', 'shown');
+        io.unobserve(node);
+      }
+    }, 4000);
+
+    return () => {
+      window.clearTimeout(failsafe);
+      io.unobserve(node);
+    };
   }, []);
 
   return (

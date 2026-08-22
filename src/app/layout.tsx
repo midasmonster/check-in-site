@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Toaster } from '@/components/ui/toaster';
+import { forceDynamicRenderingForCsp } from '@/lib/nonce';
 import { siteConfig } from '@/lib/site';
 import { cn } from '@/lib/utils';
 import './globals.css';
@@ -75,9 +76,12 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // Required for the nonce-based CSP to work. See the function's own comment.
+  await forceDynamicRenderingForCsp();
+
   return (
     <html lang="en" className={cn(inter.variable, jetbrainsMono.variable)}>
       <body className="min-h-dvh bg-ink-950 antialiased">
