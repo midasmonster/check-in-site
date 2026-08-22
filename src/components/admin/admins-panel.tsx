@@ -154,7 +154,7 @@ export function AdminsPanel({
         <p className="text-[0.8125rem] leading-relaxed text-ink-500">
           New administrators are created by inviting the person in Supabase Auth
           and then running{' '}
-          <code className="font-mono text-[0.75rem] text-ink-300">
+          <code className="font-mono text-[0.75rem] break-all text-ink-300">
             select public.promote_to_admin(&apos;them@example.com&apos;);
           </code>{' '}
           There is deliberately no self-service registration, and a Supabase

@@ -101,6 +101,8 @@ filename order**:
 | `…0004_seed_settings.sql` | Default operational settings |
 | `…0005_storage.sql` | The `instagram-media` bucket and its policies |
 | `…0006_admin_bootstrap.sql` | Administrator provisioning and management functions |
+| `…0007_security_hardening.sql` | Security-review follow-ups |
+| `…0008_service_role_grants.sql` | Explicit `service_role` table privileges |
 
 ### 3. Turn off public sign-ups
 
@@ -110,6 +112,13 @@ sign up".**
 This is defence in depth rather than the control itself: a Supabase user with no
 row in `admin_profiles` already has zero privileges. Disabling sign-ups simply
 removes the ability to create accounts you did not intend.
+
+> **Why 0008 exists.** Supabase grants `service_role` table privileges by
+> default, and the earlier migrations relied on that. Relying on a platform
+> default for something the app cannot run without is a latent failure — and it
+> fails confusingly: sign-in reports *"not an administrator"* because the
+> `admin_profiles` lookup silently returns nothing. 0008 makes the grants
+> explicit so the schema is self-contained.
 
 ### Schema
 
@@ -449,6 +458,15 @@ lookup needs both reference and email; and that duplicates are refused by the
 database itself.
 
 Every assertion prints `PASS` or aborts the run.
+
+### Caching behaviour worth knowing
+
+Public Instagram reads go through `unstable_cache` with tag revalidation. Next
+serves **stale-while-revalidate**, so the first request after an admin hides or
+publishes a post can still show the previous state; the second request is
+correct. Verified: it converges on request two, every time. This is framework
+behaviour, not a bug, but it is why a hidden post may appear once more before
+it disappears.
 
 ### Application and build
 

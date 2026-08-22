@@ -51,7 +51,7 @@ export default async function AdminSettingsPage() {
 
       <AdminPageBody className="space-y-8">
         <div className="grid gap-8 xl:grid-cols-3">
-          <div className="space-y-8 xl:col-span-2">
+          <div className="min-w-0 space-y-8 xl:col-span-2">
             {/* Keyed on the saved values so a successful save remounts the
                 form with fresh server state. */}
             <SettingsForm key={JSON.stringify(settings)} settings={settings} />
@@ -63,7 +63,7 @@ export default async function AdminSettingsPage() {
             />
           </div>
 
-          <div className="space-y-8">
+          <div className="min-w-0 space-y-8">
             <ConfigHealth health={health} />
 
             <Panel>

@@ -157,7 +157,7 @@ export default async function AdminInstagramPage() {
         ) : null}
 
         <div className="grid gap-8 xl:grid-cols-3">
-          <div className="space-y-8 xl:col-span-2">
+          <div className="min-w-0 space-y-8 xl:col-span-2">
             {/* Sync log ------------------------------------------------ */}
             <Panel>
               <PanelHeader>
@@ -204,7 +204,7 @@ export default async function AdminInstagramPage() {
                         </time>
                       </div>
 
-                      <p className="mt-2 font-mono text-[0.75rem] text-ink-300 tabular-nums">
+                      <p className="mt-2 font-mono text-[0.75rem] break-words text-ink-300 tabular-nums">
                         {log.posts_fetched} fetched · {log.posts_created} created
                         · {log.posts_updated} updated
                         {log.duration_ms != null
@@ -314,7 +314,7 @@ export default async function AdminInstagramPage() {
           </div>
 
           {/* Side column ---------------------------------------------- */}
-          <div className="space-y-8">
+          <div className="min-w-0 space-y-8">
             <Suspense fallback={<ConnectionStatusSkeleton />}>
               <ConnectionStatus />
             </Suspense>

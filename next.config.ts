@@ -44,8 +44,12 @@ const nextConfig: NextConfig = {
   productionBrowserSourceMaps: false,
 
   images: {
-    // Instagram Graph API media is served from Meta's CDNs. Media cached into
-    // Supabase Storage is served from the project host.
+    // Instagram Graph API media is served from Meta's CDNs, whose hostnames are
+    // regional and multi-level (scontent.cdninstagram.com,
+    // scontent-jnb2-1.cdninstagram.com, instagram.fjnb1-1.fna.fbcdn.net), so the
+    // patterns must span any depth of subdomain. Media cached into Supabase
+    // Storage is served from the project host instead, which is why caching
+    // exists: Meta's URLs are signed and expire.
     remotePatterns: [
       { protocol: 'https', hostname: '**.cdninstagram.com' },
       { protocol: 'https', hostname: '**.fbcdn.net' },

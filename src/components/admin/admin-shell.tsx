@@ -179,8 +179,11 @@ export function AdminShell({
       </div>
 
       {/* Content ------------------------------------------------------ */}
-      <div className="lg:pl-64">
-        <main id="main" tabIndex={-1} className="focus:outline-none">
+      {/* min-w-0: a grid/flex child defaults to min-width:auto, which lets
+          long references, emails and mono strings push the page wider than the
+          viewport instead of truncating. */}
+      <div className="min-w-0 lg:pl-64">
+        <main id="main" tabIndex={-1} className="min-w-0 focus:outline-none">
           {children}
         </main>
       </div>
@@ -245,6 +248,8 @@ export function AdminPageBody({
   className?: string;
 }) {
   return (
-    <div className={cn('px-5 py-8 sm:px-8 lg:px-10', className)}>{children}</div>
+    <div className={cn('min-w-0 px-5 py-8 sm:px-8 lg:px-10', className)}>
+      {children}
+    </div>
   );
 }

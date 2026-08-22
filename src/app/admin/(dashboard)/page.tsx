@@ -116,7 +116,7 @@ export default async function AdminDashboardPage() {
 
         <div className="grid gap-8 xl:grid-cols-3">
           {/* Recent applications ------------------------------------- */}
-          <section className="xl:col-span-2">
+          <section className="min-w-0 xl:col-span-2">
             <Panel>
               <PanelHeader>
                 <PanelTitle>Latest applications</PanelTitle>
@@ -169,7 +169,7 @@ export default async function AdminDashboardPage() {
           </section>
 
           {/* Side column --------------------------------------------- */}
-          <div className="space-y-8">
+          <div className="min-w-0 space-y-8">
             <Panel>
               <PanelHeader>
                 <PanelTitle>Instagram sync</PanelTitle>

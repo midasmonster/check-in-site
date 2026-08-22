@@ -122,7 +122,7 @@ export default async function AdminApplicationReviewPage({
       <AdminPageBody>
         <div className="grid gap-8 xl:grid-cols-3">
           {/* Submitted information ---------------------------------- */}
-          <div className="space-y-8 xl:col-span-2">
+          <div className="min-w-0 space-y-8 xl:col-span-2">
             <Panel>
               <PanelHeader>
                 <PanelTitle>Personal</PanelTitle>
@@ -215,7 +215,7 @@ export default async function AdminApplicationReviewPage({
           </div>
 
           {/* Actions and history ------------------------------------- */}
-          <div className="space-y-8">
+          <div className="min-w-0 space-y-8">
             <Panel>
               <PanelHeader>
                 <PanelTitle>Decision</PanelTitle>
