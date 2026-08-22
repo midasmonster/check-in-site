@@ -165,12 +165,29 @@ export function assertSameOrigin(request: Request): void {
 
   if (allowedOrigins().has(requestOrigin)) return;
 
-  // Fall back to comparing against the Host the request actually arrived on,
-  // which keeps preview deployments and custom domains working without needing
-  // every hostname enumerated in configuration.
-  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
-  const proto = request.headers.get('x-forwarded-proto') ?? 'https';
-  if (host && requestOrigin === `${proto}://${host}`) return;
+  /*
+   * Fall back to the Host the request actually arrived on, so preview
+   * deployments and custom domains work without enumerating every hostname.
+   *
+   * SECURITY: only `host` is consulted, never `x-forwarded-host`. The latter
+   * is an ordinary request header — anything that forwards a client-supplied
+   * value would let a caller assert its own origin and switch this check off.
+   * `host` cannot be set by a browser (it is a forbidden header name), which
+   * is exactly the property a CSRF control needs.
+   */
+  const host = request.headers.get('host');
+  if (!host) throw new ApiError('forbidden', 'This request could not be verified.');
+
+  const forwardedHost = request.headers.get('x-forwarded-host');
+  if (forwardedHost && forwardedHost.split(',')[0]?.trim() !== host) {
+    // A proxy rewrote the host. Trust `host`, and refuse the mismatch rather
+    // than silently picking whichever value is more convenient.
+    throw new ApiError('forbidden', 'This request could not be verified.');
+  }
+
+  for (const proto of ['https', 'http'] as const) {
+    if (requestOrigin === `${proto}://${host}`) return;
+  }
 
   throw new ApiError('forbidden', 'This request could not be verified.');
 }

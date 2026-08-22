@@ -85,6 +85,15 @@ export const RATE_LIMITS = {
     limit: 8,
     windowSeconds: 60 * 30,
   },
+  /**
+   * The scheduled sync endpoint. Generous relative to a once-daily schedule,
+   * tight enough that a leaked CRON_SECRET cannot be used to hammer Meta.
+   */
+  scheduledSync: {
+    name: 'cron:instagram',
+    limit: 4,
+    windowSeconds: 60 * 60,
+  },
   /** Manual "Sync Instagram Now". */
   manualSync: {
     name: 'admin:instagram:sync',

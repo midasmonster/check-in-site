@@ -366,10 +366,18 @@ against the Auth server rather than trusting the cookie's contents.
 ### Requests
 
 - Every state-changing endpoint verifies `Origin` (CSRF), on top of
-  `SameSite=Lax` HttpOnly cookies.
+  `SameSite=Lax` HttpOnly cookies. The comparison uses `host` only — never
+  `x-forwarded-host`, which is a client-settable header and would let a caller
+  assert its own origin and switch the check off.
 - Rate limits are durable in Postgres, so they hold across serverless
   instances, with an in-process fallback if the database is unreachable.
 - Keys are HMAC'd: `rate_limits` never contains a raw IP or email.
+- The client IP is taken from headers a proxy *writes*, and from
+  `x-forwarded-for` read right-to-left according to `TRUSTED_PROXY_HOPS`.
+  Reading it left-to-right — the common mistake — lets any script rotate the
+  header and bypass every limit, including sign-in brute-force protection.
+  Set `TRUSTED_PROXY_HOPS=0` if nothing sits in front of the app; forwarding
+  headers are then ignored entirely.
 - Failed validation does not spend the submission budget; only genuine
   submissions do.
 

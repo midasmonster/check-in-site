@@ -113,7 +113,10 @@ export function normalizeReference(input: string): string {
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
 
-  const text = stripUnsafe(String(value)).replace(/\s+/g, ' ');
+  // Trim BEFORE testing: a leading tab, carriage return or space would
+  // otherwise hide the payload from the guard while some spreadsheets still
+  // parse the cell as a formula.
+  const text = stripUnsafe(String(value)).replace(/\s+/g, ' ').trim();
   const needsGuard = /^[=+\-@]/.test(text);
   const guarded = needsGuard ? `'${text}` : text;
 

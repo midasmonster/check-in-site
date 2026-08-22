@@ -1,4 +1,10 @@
-import { ApiError, jsonOk, withApiErrorHandling } from '@/lib/api';
+import {
+  ApiError,
+  jsonOk,
+  rateLimitError,
+  withApiErrorHandling,
+} from '@/lib/api';
+import { RATE_LIMITS, consumeRateLimit } from '@/lib/rate-limit';
 import { readCronSecret } from '@/lib/env';
 import { timingSafeEqual } from '@/lib/hash';
 import { runInstagramSync } from '@/lib/instagram/sync';
@@ -46,6 +52,15 @@ async function handle(request: Request) {
     // Generic 401: never reveal whether the secret was absent or merely wrong.
     throw new ApiError('unauthorized', 'Not authorised.');
   }
+
+  /*
+   * Rate limited even though it is already behind a shared secret. A leaked or
+   * mis-scheduled secret should cost one sync an hour, not an unbounded stream
+   * of requests against Meta's API — which would burn the app's Graph quota
+   * and could get the integration throttled.
+   */
+  const limit = await consumeRateLimit(RATE_LIMITS.scheduledSync, 'cron');
+  if (!limit.allowed) throw rateLimitError(limit);
 
   const outcome = await runInstagramSync({ trigger: 'cron' });
 

@@ -562,8 +562,11 @@ as $$
       order by l.started_at desc
       limit 1
     ),
+    -- Both paths strip error_message. The stored text is already redacted,
+    -- but the dashboard summary has no need of it and scrubbing consistently
+    -- means one path cannot quietly drift into exposing more than the other.
     'last_attempt', (
-      select to_jsonb(l)
+      select to_jsonb(l) - 'error_message'
       from public.instagram_sync_logs l
       order by l.started_at desc
       limit 1
