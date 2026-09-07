@@ -30,7 +30,11 @@ function line(config: {
 }) {
   return z
     .string({ error: config.required })
-    .transform((value) => cleanLine(value, config.max))
+    // Clean to max + 1, not to max. Truncating to the limit here would make
+    // the .max() below unreachable: an over-long value would be silently
+    // trimmed and accepted rather than reported. One character of headroom
+    // keeps the bound cheap while letting Zod give the real answer.
+    .transform((value) => cleanLine(value, config.max + 1))
     .pipe(
       z
         .string()
@@ -47,7 +51,8 @@ function paragraph(config: {
 }) {
   return z
     .string({ error: config.required })
-    .transform((value) => cleanParagraph(value, config.max))
+    // See `line` above: max + 1 so the .max() below can actually fire.
+    .transform((value) => cleanParagraph(value, config.max + 1))
     .pipe(
       z
         .string()
@@ -58,7 +63,10 @@ function paragraph(config: {
 
 const emailField = z
   .string({ error: 'Your email address is required.' })
-  .transform(normalizeEmail)
+  // Length is checked, never trimmed: truncating an over-long address would
+  // produce a DIFFERENT address that could still parse as valid, and we would
+  // store and mail the wrong one.
+  .transform((value) => normalizeEmail(value, 255))
   .pipe(
     z
       .email({ error: 'Enter a valid email address.' })
@@ -68,7 +76,9 @@ const emailField = z
 
 const instagramField = z
   .string({ error: 'Your Instagram username is required.' })
-  .transform(normalizeInstagramHandle)
+  // Likewise: a handle trimmed to 30 characters is a different handle, and
+  // one that probably does not exist. Report it instead.
+  .transform((value) => normalizeInstagramHandle(value, 31))
   .pipe(
     z
       .string()

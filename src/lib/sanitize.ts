@@ -80,15 +80,21 @@ export function cleanParagraph(input: string, maxLength = 4000): string {
     .slice(0, maxLength);
 }
 
-export function normalizeEmail(input: string): string {
-  return cleanLine(input, 254).toLowerCase();
+/**
+ * `maxLength` defaults to the RFC bound. Callers that intend to *validate* the
+ * length rather than enforce it should pass one character of headroom, so an
+ * over-long address is reported rather than silently truncated into a
+ * different — possibly deliverable — address.
+ */
+export function normalizeEmail(input: string, maxLength = 254): string {
+  return cleanLine(input, maxLength).toLowerCase();
 }
 
 /**
  * Accepts anything a person might paste - "@handle", a profile URL, or the
  * bare handle - and returns the canonical handle.
  */
-export function normalizeInstagramHandle(input: string): string {
+export function normalizeInstagramHandle(input: string, maxLength = 30): string {
   let value = cleanLine(input, 200);
 
   const urlMatch = value.match(
@@ -96,7 +102,7 @@ export function normalizeInstagramHandle(input: string): string {
   );
   if (urlMatch?.[1]) value = urlMatch[1];
 
-  return value.replace(/^@+/, '').replace(/\/+$/, '').slice(0, 30);
+  return value.replace(/^@+/, '').replace(/\/+$/, '').slice(0, maxLength);
 }
 
 /** Canonical form of an application reference as typed by a human. */

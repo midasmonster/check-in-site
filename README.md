@@ -595,10 +595,28 @@ correct. Verified: it converges on request two, every time. This is framework
 behaviour, not a bug, but it is why a hidden post may appear once more before
 it disappears.
 
+### Unit and regression tests
+
+```bash
+npm test           # node:test, no extra dependency
+```
+
+80 assertions over the pure logic that has actually broken before: the
+`getClientIp` proxy-hop handling behind every rate limit, the `assertSameOrigin`
+CSRF check, the redaction applied to stored error text, CSV formula-injection
+guarding, the Zod bounds, and the email templates. Both historical bugs — the
+left-to-right forwarding-header read and the `x-forwarded-host` CSRF bypass —
+are pinned as named tests, and reintroducing either turns the suite red.
+
+The toolchain is Node's own: type stripping for the TypeScript,
+`--conditions=react-server` so `import 'server-only'` resolves to the empty
+module rather than the guard that throws, and a 30-line resolver hook
+(`tests/resolve-alias.mjs`) for the `@/…` alias.
+
 ### Application and build
 
 ```bash
-npm run verify     # typecheck + lint + production build
+npm run verify     # typecheck + lint + tests + production build
 ```
 
 ### What was verified at runtime

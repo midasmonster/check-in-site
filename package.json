@@ -2,7 +2,7 @@
   "name": "v1-spotting",
   "version": "1.0.0",
   "private": true,
-  "description": "V1 Spotting — aviation spotting and photography community platform.",
+  "description": "V1 Spotting \u2014 aviation spotting and photography community platform.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/midasmonster/check-in-site.git"
@@ -17,7 +17,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run typecheck && npm run lint && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "test": "node --conditions=react-server --import ./tests/register.mjs --test 'tests/**/*.test.ts'"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.23",
