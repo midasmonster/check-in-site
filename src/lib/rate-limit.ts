@@ -112,6 +112,15 @@ export const RATE_LIMITS = {
     limit: 6,
     windowSeconds: 60 * 10,
   },
+  /**
+   * Housekeeping and the email retry worker. Runs every 15 minutes on
+   * schedule, so this allows a handful of extra manual runs and no more.
+   */
+  scheduledMaintenance: {
+    name: 'cron:maintenance',
+    limit: 8,
+    windowSeconds: 60 * 15,
+  },
 } as const satisfies Record<string, RateLimitRule>;
 
 /* -------------------------------------------------------------------------- */

@@ -133,6 +133,76 @@ export function isInstagramConfigured(): boolean {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Transactional email                                                         */
+/* -------------------------------------------------------------------------- */
+
+export type EmailConfig = Ready<{
+  apiKey: string;
+  from: string;
+  replyTo?: string;
+  baseUrl: string;
+}>;
+
+const DEFAULT_EMAIL_API = 'https://api.resend.com';
+
+/**
+ * Where the mailer posts.
+ *
+ * Overridable so the send path can be exercised against a local stub in tests
+ * and so a self-hosted Resend-compatible gateway is possible. Anything that is
+ * not HTTPS is refused unless it is loopback, which stops a mis-set variable
+ * from quietly sending mail — API key attached — over plaintext to a host on
+ * the internet.
+ */
+function readEmailBaseUrl(): string {
+  const raw = first('EMAIL_API_BASE_URL');
+  if (!raw) return DEFAULT_EMAIL_API;
+
+  try {
+    const url = new URL(raw);
+    const loopback =
+      url.hostname === 'localhost' ||
+      url.hostname === '127.0.0.1' ||
+      url.hostname === '[::1]';
+
+    if (url.protocol !== 'https:' && !loopback) return DEFAULT_EMAIL_API;
+    return url.origin;
+  } catch {
+    return DEFAULT_EMAIL_API;
+  }
+}
+
+/**
+ * Credentials for the transactional mailer (Resend).
+ *
+ * The API key and the From address are environment-only on purpose. Neither is
+ * a setting an administrator can edit, so no one with console access can
+ * repoint the platform's mail at a domain they control or read the key back
+ * out of a form.
+ */
+export function readEmailConfig(): EmailConfig | MissingReason {
+  const apiKey = first('RESEND_API_KEY', 'EMAIL_API_KEY');
+  const from = first('EMAIL_FROM');
+
+  const missing: string[] = [];
+  if (!apiKey) missing.push('RESEND_API_KEY');
+  if (!from) missing.push('EMAIL_FROM');
+  if (!apiKey || !from) return { configured: false, missing };
+
+  return {
+    configured: true,
+    apiKey,
+    from,
+    replyTo: first('EMAIL_REPLY_TO'),
+    baseUrl: readEmailBaseUrl(),
+  };
+}
+
+export function isEmailConfigured(): boolean {
+  return readEmailConfig().configured;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Secrets used for integrity, not for identity                                */
 /* -------------------------------------------------------------------------- */
 
@@ -183,8 +253,15 @@ export function readConfigurationHealth() {
   const supabasePublic = readSupabasePublicConfig();
   const supabaseAdmin = readSupabaseAdminConfig();
   const instagram = readInstagramConfig();
+  const email = readEmailConfig();
 
   return {
+    email: {
+      ok: email.configured,
+      missing: email.configured ? [] : email.missing,
+      // The address only — never the key, and never a prefix of it.
+      from: email.configured ? email.from : null,
+    },
     supabase: {
       ok: supabasePublic.configured && supabaseAdmin.configured,
       missing: [

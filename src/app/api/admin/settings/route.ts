@@ -34,6 +34,9 @@ function coerceSettingValue(key: string, value: unknown): Json {
     case 'instagram_sync_enabled':
     case 'instagram_cache_media':
     case 'rejection_reason_visible_default':
+    case 'email_notifications_enabled':
+    case 'email_notify_applicant_on_decision':
+    case 'email_notify_admins_on_new_application':
       return value === true;
 
     case 'instagram_display_limit': {

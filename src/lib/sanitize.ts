@@ -142,5 +142,7 @@ export function redactSecrets(input: string): string {
       /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
       '[REDACTED_JWT]'
     )
-    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_KEY]');
+    .replace(/\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_KEY]')
+    // Resend API keys, which appear in mailer error payloads.
+    .replace(/\bre_[A-Za-z0-9_-]{8,}/g, '[REDACTED_KEY]');
 }

@@ -1,4 +1,5 @@
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import {
   ApiError,
   assertSameOrigin,
@@ -13,6 +14,7 @@ import { RATE_LIMITS, consumeRateLimit } from '@/lib/rate-limit';
 import { fingerprintRequest } from '@/lib/hash';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { redactSecrets } from '@/lib/sanitize';
+import { sendApplicationDecision } from '@/lib/email';
 import { z } from 'zod';
 
 export const runtime = 'nodejs';
@@ -86,6 +88,48 @@ export const PATCH = withApiErrorHandling(
 
     const updated = data?.[0];
     if (!updated) throw new ApiError('not_found');
+
+    // Approved and rejected are the only decisions an applicant hears about.
+    // "Under review" and "back to pending" are internal bookkeeping.
+    if (updated.status === 'approved' || updated.status === 'rejected') {
+      const status = updated.status;
+      after(async () => {
+        try {
+          // Re-read rather than trusting the request body: the reason that
+          // actually reaches the applicant must be the one the database
+          // stored, and only if a reviewer marked it shareable.
+          const { data: row } = await supabase
+            .from('applications')
+            .select(
+              'id, email, reference, full_name, instagram_username, location, rejection_reason, rejection_reason_visible'
+            )
+            .eq('id', id)
+            .maybeSingle();
+
+          if (!row) return;
+
+          await sendApplicationDecision({
+            applicationId: row.id,
+            applicantEmail: row.email,
+            status,
+            publicReason: row.rejection_reason_visible
+              ? row.rejection_reason
+              : null,
+            application: {
+              reference: row.reference,
+              fullName: row.full_name,
+              instagramUsername: row.instagram_username,
+              location: row.location,
+            },
+          });
+        } catch (cause) {
+          console.error(
+            '[admin] decision email failed:',
+            redactSecrets(cause instanceof Error ? cause.message : 'unknown')
+          );
+        }
+      });
+    }
 
     revalidatePath('/admin');
     revalidatePath('/admin/applications');

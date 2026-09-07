@@ -25,6 +25,10 @@
 --  13.  an ordinary admin cannot change roles; a super admin can
 --  14.  the status-lookup RPC requires a matching reference AND email
 --  15.  duplicate applications are rejected by the database itself
+--  16.  the email queue is idempotent and normalises its recipient
+--  17.  claiming counts an attempt, backs off, and goes terminal on time
+--  18.  only administrators can read the mail log; nobody writes through RLS
+--  19.  housekeeping deletes only what it should, and honours its floors
 -- ============================================================================
 
 \set ON_ERROR_STOP on
@@ -413,6 +417,287 @@ begin
     when sqlstate 'P0001' then
       raise notice 'PASS  15b duplicate Instagram handle rejected by the database';
   end;
+end
+$$;
+
+-- ============================================================================
+-- 16–17 · TRANSACTIONAL EMAIL
+-- ============================================================================
+
+\echo ''
+\echo '--- transactional email ----------------------------------------------'
+
+do $$
+declare
+  -- psql does not interpolate :'app1_id' inside a dollar-quoted block, so the
+  -- fixture application is looked up by its known reference instead.
+  v_app            uuid := (select id from public.applications where email = 'rls-one@example.test');
+  v_created_first  boolean;
+  v_created_second boolean;
+  v_id             uuid;
+  v_status         public.email_status;
+  v_attempts       integer;
+  v_ahead          boolean;
+  v_claimed        integer;
+begin
+  -- 16 · queueing is idempotent, and the recipient is normalised on the way in.
+  select created into v_created_first
+  from public.queue_email(
+    'application_received', '  MiXeDcAsE@Example.COM ', 'Application received',
+    'rls-test:dedupe:1', v_app
+  );
+
+  select created into v_created_second
+  from public.queue_email(
+    'application_received', 'mixedcase@example.com', 'Application received',
+    'rls-test:dedupe:1', v_app
+  );
+
+  perform pg_temp.expect(v_created_first, '16a the first queue call creates the message');
+  perform pg_temp.expect(not v_created_second, '16b a repeat with the same key creates nothing');
+  perform pg_temp.expect(
+    (select count(*) from public.email_deliveries where dedupe_key = 'rls-test:dedupe:1') = 1,
+    '16c exactly one row exists for that key'
+  );
+  perform pg_temp.expect(
+    (select recipient from public.email_deliveries where dedupe_key = 'rls-test:dedupe:1')
+      = 'mixedcase@example.com',
+    '16d the recipient is lower-cased and trimmed'
+  );
+
+  select id into v_id from public.email_deliveries where dedupe_key = 'rls-test:dedupe:1';
+
+  -- 17 · the attempt lifecycle.
+  select count(*) into v_claimed from public.claim_pending_emails(10);
+  perform pg_temp.expect(v_claimed >= 1, '17a a due message is claimable');
+
+  select attempts into v_attempts from public.email_deliveries where id = v_id;
+  perform pg_temp.expect(v_attempts = 1, '17b claiming counts the attempt');
+
+  -- A retryable failure returns the row to pending, scheduled into the future.
+  perform public.mark_email_failed(v_id, 'provider 503', 300);
+  select status, scheduled_for > now() into v_status, v_ahead
+  from public.email_deliveries where id = v_id;
+  perform pg_temp.expect(v_status = 'pending', '17c a retryable failure stays pending');
+  perform pg_temp.expect(v_ahead, '17d the retry is scheduled into the future');
+
+  select count(*) into v_claimed from public.claim_pending_emails(10);
+  perform pg_temp.expect(v_claimed = 0, '17e a backed-off message is not claimable yet');
+
+  -- Once the attempt budget is spent, the next failure is terminal.
+  update public.email_deliveries
+     set attempts = max_attempts, scheduled_for = now()
+   where id = v_id;
+  perform public.mark_email_failed(v_id, 'provider 503 again', 300);
+  select status into v_status from public.email_deliveries where id = v_id;
+  perform pg_temp.expect(v_status = 'failed', '17f an exhausted message goes terminal');
+
+  -- A non-retryable failure is terminal immediately, whatever the budget.
+  perform public.queue_email(
+    'application_approved', 'terminal@example.test', 'Approved',
+    'rls-test:terminal:1', v_app
+  );
+  select id into v_id from public.email_deliveries where dedupe_key = 'rls-test:terminal:1';
+  perform public.mark_email_failed(v_id, '422 domain not verified', null);
+  select status, attempts into v_status, v_attempts
+  from public.email_deliveries where id = v_id;
+  perform pg_temp.expect(v_status = 'failed', '17g a 4xx is terminal on the first attempt');
+  perform pg_temp.expect(v_attempts = 0, '17h a terminal failure does not invent attempts');
+
+  -- The inline send path counts its own attempt.
+  perform pg_temp.expect(
+    public.mark_email_attempt(v_id) = 1,
+    '17i mark_email_attempt counts the inline attempt'
+  );
+
+  -- Success and skip are recorded distinctly.
+  perform public.queue_email(
+    'admin_new_application', 'ops@example.test', 'New application',
+    'rls-test:sent:1', v_app
+  );
+  perform public.mark_email_sent(
+    (select id from public.email_deliveries where dedupe_key = 'rls-test:sent:1'),
+    'resend', 'msg_test'
+  );
+  perform pg_temp.expect(
+    (select status = 'sent' and sent_at is not null
+     from public.email_deliveries where dedupe_key = 'rls-test:sent:1'),
+    '17j a delivered message records provider and timestamp'
+  );
+
+  perform public.queue_email(
+    'application_rejected', 'skip@example.test', 'Update',
+    'rls-test:skip:1', v_app
+  );
+  perform public.mark_email_skipped(
+    (select id from public.email_deliveries where dedupe_key = 'rls-test:skip:1'),
+    'no mail provider configured'
+  );
+  perform pg_temp.expect(
+    (select status = 'skipped' from public.email_deliveries where dedupe_key = 'rls-test:skip:1'),
+    '17k an unsendable message is skipped, not failed'
+  );
+
+  -- Recipients for staff mail come from admin_profiles, never a settings value.
+  perform pg_temp.expect(
+    (select count(*) from public.active_admin_emails()) >= 1,
+    '17l staff recipients are read from the admin directory'
+  );
+
+  -- The shape constraints hold.
+  begin
+    insert into public.email_deliveries (kind, recipient, subject, dedupe_key)
+    values ('application_received', 'not-an-email', 'x', 'rls-test:badshape');
+    raise exception 'FAIL  17m a recipient without @ was accepted';
+  exception when check_violation then
+    raise notice 'PASS  17m a recipient without @ is rejected';
+  end;
+end
+$$;
+
+-- ============================================================================
+-- 18 · WHO CAN READ THE MAIL LOG
+-- ============================================================================
+
+\echo ''
+\echo '--- mail log visibility ----------------------------------------------'
+
+set local role anon;
+set local "request.jwt.claims" to '{"role":"anon"}';
+
+select pg_temp.expect_denied(
+  'select id from public.email_deliveries',
+  '18a anonymous visitors cannot read the mail log'
+);
+select pg_temp.expect_denied(
+  $q$select * from public.queue_email('application_received','a@b.com','x','anon-attempt-key')$q$,
+  '18b anonymous visitors cannot queue mail'
+);
+select pg_temp.expect_denied(
+  'select * from public.claim_pending_emails(5)',
+  '18c anonymous visitors cannot claim mail'
+);
+select pg_temp.expect_denied(
+  'select * from public.active_admin_emails()',
+  '18d anonymous visitors cannot harvest administrator addresses'
+);
+select pg_temp.expect_denied(
+  'select public.purge_old_audit_logs(0)',
+  '18e anonymous visitors cannot purge the audit trail'
+);
+
+reset role;
+
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}';
+
+select pg_temp.expect_denied(
+  'select id from public.email_deliveries',
+  '18f a signed-in non-admin cannot read the mail log'
+);
+
+reset role;
+
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}';
+
+select pg_temp.expect(
+  (select count(*) from public.email_deliveries) >= 1,
+  '18g an administrator CAN read the mail log'
+);
+
+-- Reading is all an administrator's session may do. Every write goes through a
+-- service_role RPC, so a compromised admin session cannot forge or erase
+-- delivery history directly.
+do $$
+begin
+  begin
+    update public.email_deliveries set status = 'sent';
+    raise exception 'FAIL  18h an admin session updated the mail log directly';
+  exception when insufficient_privilege then
+    raise notice 'PASS  18h an admin session cannot update the mail log directly';
+  end;
+
+  begin
+    delete from public.email_deliveries;
+    raise exception 'FAIL  18i an admin session deleted from the mail log';
+  exception when insufficient_privilege then
+    raise notice 'PASS  18i an admin session cannot delete from the mail log';
+  end;
+
+  begin
+    insert into public.email_deliveries (kind, recipient, subject, dedupe_key)
+    values ('application_received', 'forged@example.test', 'x', 'rls-test:forged');
+    raise exception 'FAIL  18j an admin session inserted into the mail log';
+  exception when insufficient_privilege then
+    raise notice 'PASS  18j an admin session cannot insert into the mail log';
+  end;
+end
+$$;
+
+reset role;
+
+-- ============================================================================
+-- 19 · HOUSEKEEPING
+-- ============================================================================
+
+\echo ''
+\echo '--- housekeeping -----------------------------------------------------'
+
+do $$
+declare
+  v_app          uuid := (select id from public.applications where email = 'rls-one@example.test');
+  v_deleted      integer;
+  v_audit_before bigint;
+begin
+  insert into public.rate_limits (bucket, hits, window_start, expires_at)
+  values ('rls-test-expired', 5, now() - interval '2 hours', now() - interval '1 hour'),
+         ('rls-test-live',    1, now(),                      now() + interval '1 hour')
+  on conflict (bucket) do update set expires_at = excluded.expires_at;
+
+  select public.purge_expired_rate_limits() into v_deleted;
+  perform pg_temp.expect(v_deleted >= 1, '19a expired rate-limit windows are deleted');
+  perform pg_temp.expect(
+    (select count(*) from public.rate_limits where bucket = 'rls-test-expired') = 0,
+    '19b the expired window is gone'
+  );
+  perform pg_temp.expect(
+    (select count(*) from public.rate_limits where bucket = 'rls-test-live') = 1,
+    '19c a live window is left alone'
+  );
+
+  -- The retention floor: asking to keep nothing must not erase recent history.
+  select count(*) into v_audit_before from public.audit_logs;
+  perform public.purge_old_audit_logs(0);
+  perform pg_temp.expect(
+    (select count(*) from public.audit_logs) = v_audit_before,
+    '19d purge_old_audit_logs floors at 30 days and keeps recent entries'
+  );
+
+  -- Pending mail is never discarded by age, however old it is.
+  perform public.queue_email(
+    'application_received', 'ancient@example.test', 'Application received',
+    'rls-test:ancient:1', v_app
+  );
+  update public.email_deliveries
+     set created_at = now() - interval '5 years'
+   where dedupe_key = 'rls-test:ancient:1';
+
+  perform public.purge_old_email_deliveries(1);
+  perform pg_temp.expect(
+    (select count(*) from public.email_deliveries where dedupe_key = 'rls-test:ancient:1') = 1,
+    '19e very old but still-pending mail is never purged'
+  );
+
+  -- A terminal row of the same age is.
+  perform public.mark_email_sent(
+    (select id from public.email_deliveries where dedupe_key = 'rls-test:ancient:1'), 'resend', 'x'
+  );
+  perform public.purge_old_email_deliveries(1);
+  perform pg_temp.expect(
+    (select count(*) from public.email_deliveries where dedupe_key = 'rls-test:ancient:1') = 0,
+    '19f an old, already-sent message is purged'
+  );
 end
 $$;
 

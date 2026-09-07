@@ -1,12 +1,6 @@
-import {
-  ApiError,
-  jsonOk,
-  rateLimitError,
-  withApiErrorHandling,
-} from '@/lib/api';
+import { jsonOk, rateLimitError, withApiErrorHandling } from '@/lib/api';
 import { RATE_LIMITS, consumeRateLimit } from '@/lib/rate-limit';
-import { readCronSecret } from '@/lib/env';
-import { timingSafeEqual } from '@/lib/hash';
+import { assertCronAuthorised } from '@/lib/cron';
 import { runInstagramSync } from '@/lib/instagram/sync';
 
 export const runtime = 'nodejs';
@@ -19,39 +13,11 @@ export const maxDuration = 60;
  *
  * The scheduled entry point, invoked once every 24 hours (see vercel.json).
  *
- * Authorisation is a shared secret compared in constant time. If CRON_SECRET
- * is not configured the endpoint refuses outright rather than defaulting to
- * open - an unauthenticated sync trigger would be an abuse vector, and a
- * missing secret is a deployment mistake, not a permission grant.
- *
- * Vercel Cron sends `Authorization: Bearer <CRON_SECRET>` automatically when
- * CRON_SECRET is present in the project environment.
+ * Authorisation is the shared CRON_SECRET, checked by assertCronAuthorised —
+ * constant-time, and refusing outright when the secret is not configured.
  */
 async function handle(request: Request) {
-  const secret = readCronSecret();
-
-  if (!secret) {
-    throw new ApiError(
-      'unavailable',
-      'Scheduled synchronisation is not configured on this deployment.'
-    );
-  }
-
-  const header = request.headers.get('authorization') ?? '';
-  const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
-
-  // Also accepted: the secret in a dedicated header, for schedulers that
-  // cannot set Authorization.
-  const alternative = request.headers.get('x-cron-secret') ?? '';
-
-  const authorised =
-    (bearer.length > 0 && timingSafeEqual(bearer, secret)) ||
-    (alternative.length > 0 && timingSafeEqual(alternative, secret));
-
-  if (!authorised) {
-    // Generic 401: never reveal whether the secret was absent or merely wrong.
-    throw new ApiError('unauthorized', 'Not authorised.');
-  }
+  assertCronAuthorised(request);
 
   /*
    * Rate limited even though it is already behind a shared secret. A leaked or

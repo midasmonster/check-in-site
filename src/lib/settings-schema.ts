@@ -16,6 +16,9 @@ export type SettingsSnapshot = {
   rejectionReasonVisibleDefault: boolean;
   communityRulesVersion: number;
   siteAnnouncement: string | null;
+  emailNotificationsEnabled: boolean;
+  emailNotifyApplicantOnDecision: boolean;
+  emailNotifyAdminsOnNewApplication: boolean;
 };
 
 export const SETTINGS_DEFAULTS: SettingsSnapshot = {
@@ -28,6 +31,9 @@ export const SETTINGS_DEFAULTS: SettingsSnapshot = {
   rejectionReasonVisibleDefault: false,
   communityRulesVersion: 1,
   siteAnnouncement: null,
+  emailNotificationsEnabled: true,
+  emailNotifyApplicantOnDecision: true,
+  emailNotifyAdminsOnNewApplication: true,
 };
 
 /** Maps a database key to the field of SettingsSnapshot it populates. */
@@ -40,6 +46,9 @@ export const SETTING_KEYS = {
   rejection_reason_visible_default: 'rejectionReasonVisibleDefault',
   community_rules_version: 'communityRulesVersion',
   site_announcement: 'siteAnnouncement',
+  email_notifications_enabled: 'emailNotificationsEnabled',
+  email_notify_applicant_on_decision: 'emailNotifyApplicantOnDecision',
+  email_notify_admins_on_new_application: 'emailNotifyAdminsOnNewApplication',
 } as const satisfies Record<string, keyof SettingsSnapshot>;
 
 export type SettingKey = keyof typeof SETTING_KEYS;
@@ -77,6 +86,18 @@ export const SETTING_LABELS: Record<SettingKey, { title: string; help: string }>
     site_announcement: {
       title: 'Site announcement',
       help: 'Optional short banner shown across the public site. Leave empty to hide it.',
+    },
+    email_notifications_enabled: {
+      title: 'Send transactional email',
+      help: 'Master switch. When off, messages are recorded as skipped instead of sent — nothing is lost, nothing goes out.',
+    },
+    email_notify_applicant_on_decision: {
+      title: 'Email applicants on a decision',
+      help: 'Sends the approval or rejection message when you change an application to approved or rejected.',
+    },
+    email_notify_admins_on_new_application: {
+      title: 'Email admins on a new application',
+      help: 'Notifies every active administrator when an application arrives. Recipients come from the admin list, not from a field here.',
     },
   };
 

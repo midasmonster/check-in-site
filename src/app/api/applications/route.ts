@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import {
   ApiError,
   assertSameOrigin,
@@ -14,6 +14,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/env';
 import { getAllSettings } from '@/lib/settings';
 import { redactSecrets } from '@/lib/sanitize';
+import { sendApplicationReceived } from '@/lib/email';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -156,6 +157,24 @@ export const POST = withApiErrorHandling(async (request: Request) => {
     console.error('[applications] submit returned no row');
     throw new ApiError('server_error');
   }
+
+  // Mail goes out after the response is flushed. `after()` keeps the work
+  // alive on serverless runtimes that would otherwise kill a floating promise,
+  // while still not making the applicant wait on an external HTTP call. Every
+  // failure inside is caught and recorded in email_deliveries — a mail outage
+  // must never cost somebody their submission.
+  after(async () => {
+    await sendApplicationReceived({
+      applicationId: created.id,
+      applicantEmail: input.email,
+      application: {
+        reference: created.reference,
+        fullName: input.fullName,
+        instagramUsername: input.instagramUsername,
+        location: input.location,
+      },
+    });
+  });
 
   return jsonOk({
     reference: created.reference,

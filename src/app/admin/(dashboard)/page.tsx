@@ -3,6 +3,7 @@ import { ArrowRight, Inbox, RefreshCw, ScrollText } from 'lucide-react';
 import { AdminPageBody, AdminPageHeader } from '@/components/admin/admin-shell';
 import { StatCard } from '@/components/admin/stat-card';
 import { ConfigHealth } from '@/components/admin/config-health';
+import { EmailPanel } from '@/components/admin/email-panel';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -14,6 +15,7 @@ import {
   getRecentAuditLogs,
 } from '@/lib/applications';
 import { getInstagramSyncSnapshot } from '@/lib/instagram/posts';
+import { getEmailStats, getRecentEmailDeliveries } from '@/lib/email/queries';
 import { readConfigurationHealth } from '@/lib/env';
 import { auditActionLabel } from '@/lib/audit';
 import { formatDate, formatDateTime } from '@/lib/utils';
@@ -23,12 +25,15 @@ export const dynamic = 'force-dynamic';
 export default async function AdminDashboardPage() {
   await requireAdminPage('/admin');
 
-  const [stats, recent, auditLogs, instagram] = await Promise.all([
-    getDashboardStats(),
-    getRecentApplications(6),
-    getRecentAuditLogs(8),
-    getInstagramSyncSnapshot(),
-  ]);
+  const [stats, recent, auditLogs, instagram, emailStats, emailDeliveries] =
+    await Promise.all([
+      getDashboardStats(),
+      getRecentApplications(6),
+      getRecentAuditLogs(8),
+      getInstagramSyncSnapshot(),
+      getEmailStats(),
+      getRecentEmailDeliveries(6),
+    ]);
 
   const health = readConfigurationHealth();
 
@@ -223,6 +228,12 @@ export default async function AdminDashboardPage() {
                 </Button>
               </div>
             </Panel>
+
+            <EmailPanel
+              stats={emailStats}
+              deliveries={emailDeliveries}
+              configured={health.email.ok}
+            />
 
             <ConfigHealth health={health} />
           </div>

@@ -25,6 +25,14 @@ export type AdminRole = 'admin' | 'super_admin';
 export type SyncStatus = 'running' | 'success' | 'partial' | 'failed';
 export type SyncTrigger = 'cron' | 'manual' | 'startup';
 
+export type EmailKind =
+  | 'application_received'
+  | 'application_approved'
+  | 'application_rejected'
+  | 'admin_new_application';
+
+export type EmailStatus = 'pending' | 'sent' | 'failed' | 'skipped';
+
 export type AdminProfileRow = {
   id: string;
   email: string;
@@ -138,6 +146,26 @@ export type AuditLogRow = {
   created_at: string;
 };
 
+export type EmailDeliveryRow = {
+  id: string;
+  kind: EmailKind;
+  recipient: string;
+  subject: string;
+  application_id: string | null;
+  status: EmailStatus;
+  attempts: number;
+  max_attempts: number;
+  scheduled_for: string;
+  last_attempt_at: string | null;
+  sent_at: string | null;
+  last_error: string | null;
+  provider: string | null;
+  provider_message_id: string | null;
+  dedupe_key: string;
+  created_at: string;
+  updated_at: string;
+};
+
 type Table<Row, Insert = Partial<Row>, Update = Partial<Row>> = {
   Row: Row;
   Insert: Insert;
@@ -156,6 +184,7 @@ export type Database = {
       instagram_sync_logs: Table<InstagramSyncLogRow>;
       system_settings: Table<SystemSettingRow>;
       audit_logs: Table<AuditLogRow>;
+      email_deliveries: Table<EmailDeliveryRow>;
     };
     Views: Record<never, never>;
     Functions: {
@@ -253,6 +282,84 @@ export type Database = {
       admin_dashboard_stats: {
         Args: Record<string, never>;
         Returns: Json;
+      };
+      admin_email_stats: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      active_admin_emails: {
+        Args: Record<string, never>;
+        Returns: string[];
+      };
+      queue_email: {
+        Args: {
+          p_kind: EmailKind;
+          p_recipient: string;
+          p_subject: string;
+          p_dedupe_key: string;
+          p_application_id?: string | null;
+          p_delay_seconds?: number;
+        };
+        Returns: {
+          id: string;
+          kind: EmailKind;
+          recipient: string;
+          subject: string;
+          dedupe_key: string;
+          created: boolean;
+        }[];
+      };
+      claim_pending_emails: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          kind: EmailKind;
+          recipient: string;
+          subject: string;
+          application_id: string | null;
+          attempts: number;
+          max_attempts: number;
+        }[];
+      };
+      mark_email_attempt: {
+        Args: { p_id: string };
+        Returns: number;
+      };
+      mark_email_sent: {
+        Args: {
+          p_id: string;
+          p_provider?: string | null;
+          p_provider_message_id?: string | null;
+        };
+        Returns: boolean;
+      };
+      mark_email_failed: {
+        Args: {
+          p_id: string;
+          p_error: string;
+          p_retry_seconds?: number | null;
+        };
+        Returns: boolean;
+      };
+      mark_email_skipped: {
+        Args: { p_id: string; p_reason: string };
+        Returns: boolean;
+      };
+      purge_expired_rate_limits: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
+      purge_old_audit_logs: {
+        Args: { p_keep_days?: number };
+        Returns: number;
+      };
+      purge_old_email_deliveries: {
+        Args: { p_keep_days?: number };
+        Returns: number;
+      };
+      purge_old_sync_logs: {
+        Args: { p_keep_days?: number };
+        Returns: number;
       };
       upsert_instagram_post: {
         Args: {

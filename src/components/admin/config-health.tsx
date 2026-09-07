@@ -29,12 +29,20 @@ export function ConfigHealth({ health }: { health: ConfigurationHealth }) {
         'The public grid will stay empty until Instagram credentials are set. Everything else works normally.',
     },
     {
+      key: 'email',
+      label: 'Transactional email',
+      ok: health.email.ok,
+      missing: health.email.missing,
+      remedy:
+        'Applicants will not receive a receipt or a decision, and you will not be emailed about new applications. Messages are recorded as skipped rather than lost.',
+    },
+    {
       key: 'cron',
-      label: 'Scheduled sync secret',
+      label: 'Scheduled job secret',
       ok: health.cron.ok,
       missing: health.cron.missing,
       remedy:
-        'Without CRON_SECRET the scheduled endpoint refuses every request, so automatic syncing will not run.',
+        'Without CRON_SECRET the scheduled endpoints refuse every request, so neither the Instagram sync nor the nightly housekeeping and email retry will run.',
     },
     {
       key: 'hashing',

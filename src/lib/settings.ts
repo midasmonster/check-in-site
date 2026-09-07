@@ -58,6 +58,15 @@ function coerce(snapshot: SettingsSnapshot, key: string, value: Json) {
       snapshot.siteAnnouncement =
         typeof value === 'string' && value.trim() ? value.trim() : null;
       break;
+    case 'email_notifications_enabled':
+      snapshot.emailNotificationsEnabled = value === true;
+      break;
+    case 'email_notify_applicant_on_decision':
+      snapshot.emailNotifyApplicantOnDecision = value === true;
+      break;
+    case 'email_notify_admins_on_new_application':
+      snapshot.emailNotifyAdminsOnNewApplication = value === true;
+      break;
     default:
       break;
   }

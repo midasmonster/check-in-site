@@ -19,13 +19,14 @@ mirrors itself automatically every 24 hours through Meta's official API.
 3. [Supabase setup](#supabase-setup)
 4. [Creating the first administrator](#creating-the-first-administrator)
 5. [Instagram integration](#instagram-integration)
-6. [Scheduled sync](#scheduled-sync)
-7. [Deployment](#deployment)
-8. [Security model](#security-model)
-9. [Testing](#testing)
-10. [Project structure](#project-structure)
-11. [Design system](#design-system)
-12. [Replacing the logo](#replacing-the-logo)
+6. [Transactional email](#transactional-email)
+7. [Scheduled jobs](#scheduled-jobs)
+8. [Deployment](#deployment)
+9. [Security model](#security-model)
+10. [Testing](#testing)
+11. [Project structure](#project-structure)
+12. [Design system](#design-system)
+13. [Replacing the logo](#replacing-the-logo)
 
 ---
 
@@ -95,7 +96,7 @@ filename order**:
 
 | Migration | Contents |
 | --- | --- |
-| `…0001_init_schema.sql` | Enums, all 9 tables, indexes, constraints, triggers; enables RLS and revokes the default grants |
+| `…0001_init_schema.sql` | Enums, the first 9 tables, indexes, constraints, triggers; enables RLS and revokes the default grants |
 | `…0002_functions.sql` | Authorization helpers, reference allocation, rate limiting, audit, and every privileged RPC |
 | `…0003_rls.sql` | The Row Level Security policies |
 | `…0004_seed_settings.sql` | Default operational settings |
@@ -103,6 +104,7 @@ filename order**:
 | `…0006_admin_bootstrap.sql` | Administrator provisioning and management functions |
 | `…0007_security_hardening.sql` | Security-review follow-ups |
 | `…0008_service_role_grants.sql` | Explicit `service_role` table privileges |
+| `…0009_email_and_maintenance.sql` | The `email_deliveries` queue and its RPCs, plus the retention functions the earlier migrations left out |
 
 ### 3. Turn off public sign-ups
 
@@ -132,6 +134,7 @@ instagram_sync_logs         one row per sync attempt
 system_settings             operational switches (never credentials)
 audit_logs                  append-only administrative audit trail
 rate_limits                 fixed-window counters, keyed by salted hash
+email_deliveries            outbound transactional mail; never holds credentials
 ```
 
 Every table uses UUID primary keys, `created_at` / `updated_at` timestamps
@@ -230,28 +233,83 @@ nothing breaks for visitors.
 
 ---
 
-## Scheduled sync
+## Transactional email
 
-`vercel.json` registers a daily cron:
+Four messages, all plain and all optional:
+
+| When | To | Message |
+| --- | --- | --- |
+| An application is submitted | The applicant | Receipt carrying the reference |
+| An application is submitted | Every active administrator | New application alert |
+| An application is approved | The applicant | Welcome |
+| An application is rejected | The applicant | Decision, with the reviewer's note only if it was marked shareable |
+
+Set `RESEND_API_KEY` and `EMAIL_FROM` (see `.env.example` § 4) and it starts
+working. Leave them unset and the site is fully functional without it —
+applicants still get their reference on screen and can still check their status.
+
+### How it behaves when things go wrong
+
+**Email never fails a request.** The response with somebody's application
+reference is sent first; the mail goes out afterwards via `after()`. A mail
+provider that is down, out of quota or unconfigured cannot cost anybody their
+submission.
+
+**Nothing is silently lost.** Every intended message is written to
+`email_deliveries` *before* the provider is called, so a crash mid-send leaves a
+retryable record rather than a message nobody knows about. The admin dashboard
+shows the queue, what was sent, and what failed with the provider's own reason.
+
+**Retries are bounded and sensible.** A 5xx, a timeout or a dropped connection
+is retried with backoff (1m, 5m, 25m, 2h) up to five attempts, by the
+maintenance cron. A 4xx — unverified domain, malformed address — is terminal on
+the first attempt, because retrying it for five days helps nobody.
+
+**A message cannot be sent twice.** Every message declares a `dedupe_key` with a
+unique index behind it. Clicking Approve twice, a retried cron run, or a
+re-submission all resolve to one message. Rejecting and later approving is two
+different keys, so that does send both.
+
+### Things it deliberately will not do
+
+* **There is no "send to" field.** Applicant mail goes to the address on the
+  application; staff mail goes to active administrators read from
+  `admin_profiles`. Nothing in the console can point the mailer at an arbitrary
+  address, so it cannot be turned into an open relay.
+* **`EMAIL_FROM` is environment-only**, not a setting. Console access does not
+  let anybody re-point the platform's mail at a domain they control.
+* **Internal notes never reach an applicant.** A rejection reason is included
+  only when a reviewer ticked "visible to applicant", and the decision email
+  re-reads that flag from the database rather than trusting the request that
+  triggered it.
+* **Provider errors are redacted** before they are stored, so an API key cannot
+  surface in the delivery log an administrator reads.
+
+Three switches on the settings screen turn any of it off: the master switch,
+applicant decision mail, and the staff alert. Off means "recorded as skipped",
+not "lost".
+
+---
+
+## Scheduled jobs
+
+`vercel.json` registers two crons:
 
 ```json
 { "path": "/api/cron/instagram-sync", "schedule": "17 3 * * *" }
+{ "path": "/api/cron/maintenance",    "schedule": "47 4 * * *" }
 ```
 
-03:17 UTC — deliberately off the hour, because everything on the internet fires
-at :00.
+Both times are deliberately off the hour, because everything on the internet
+fires at :00.
 
-The endpoint requires `Authorization: Bearer $CRON_SECRET`, compared in constant
-time. Vercel sends this automatically when `CRON_SECRET` is in the project
-environment. **If `CRON_SECRET` is unset the endpoint refuses every request** —
-it fails closed.
+Both endpoints require `Authorization: Bearer $CRON_SECRET`, compared in
+constant time. Vercel sends this automatically when `CRON_SECRET` is in the
+project environment. **If `CRON_SECRET` is unset they refuse every request** —
+they fail closed. The 401 is identical whether the secret was absent, malformed
+or merely wrong.
 
-On another host, call it from any scheduler:
-
-```bash
-curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
-  https://your-domain.com/api/cron/instagram-sync
-```
+### Instagram sync
 
 A failed sync returns HTTP 200 with `ok: false`. The job ran correctly; it was
 Instagram that was unavailable, and a 5xx would only make the scheduler retry a
@@ -260,6 +318,43 @@ call that will fail identically. The failure is recorded in
 
 Administrators can also run it on demand with **Sync Instagram Now**, which
 requires an admin session and is capped at four runs per fifteen minutes.
+
+### Maintenance
+
+Retries failed email, then trims the tables that would otherwise grow forever:
+
+| Table | Kept | Note |
+| --- | --- | --- |
+| `rate_limits` | until the window expires | The pressing one — a row per bucket per window |
+| `audit_logs` | 365 days | Floors at 30 days, so a mistaken argument cannot erase the recent record |
+| `email_deliveries` | 90 days | Terminal rows only. Anything still pending is left alone however old it is |
+| `instagram_sync_logs` | 180 days | |
+
+Each step is independent — one failing does not stop the others, and the
+response names which failed without returning the underlying error.
+
+**Schedule note:** daily by default, because Vercel's Hobby plan permits only
+one run per day per cron. On Pro, change it to `*/15 * * * *` so failed mail
+starts moving again within fifteen minutes. The first send attempt is always
+inline, so this cron is a backstop, not the main path.
+
+On another host, call either from any scheduler:
+
+```bash
+curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
+  https://your-domain.com/api/cron/instagram-sync
+curl -fsS -H "Authorization: Bearer $CRON_SECRET" \
+  https://your-domain.com/api/cron/maintenance
+```
+
+### Health check
+
+`GET /api/health` is unauthenticated and returns `{"status":"ok","database":true}`
+with HTTP 200, or 503 when the database does not answer, so an uptime monitor
+can alert on the status code alone. It is deliberately worth nothing to an
+attacker: no version, no environment names, no configuration detail, no error
+text. What is useful for operating the site lives behind admin authentication
+on the dashboard.
 
 ---
 
@@ -280,16 +375,19 @@ openssl rand -base64 32   # CRON_SECRET
 openssl rand -base64 32   # APP_HASH_SALT
 ```
 
-Instagram is intentionally not in that list: the site deploys and works
-without it, and you can add `INSTAGRAM_ACCESS_TOKEN` and `INSTAGRAM_USER_ID`
-later without touching anything else.
+Instagram and email are intentionally not in that list: the site deploys and
+works without either. Add `INSTAGRAM_ACCESS_TOKEN` + `INSTAGRAM_USER_ID`, and
+`RESEND_API_KEY` + `EMAIL_FROM`, later without touching anything else. The
+dashboard tells you exactly which variable is still missing.
 
 ### Vercel, step by step
 
 1. Import the repository.
 2. Add every variable from `.env.example` under **Settings → Environment
    Variables**. `NEXT_PUBLIC_SITE_URL` must be your real production origin.
-3. Deploy. The cron in `vercel.json` registers automatically.
+3. Deploy. Both crons in `vercel.json` register automatically. On the Hobby
+   plan they run daily; see [Scheduled jobs](#scheduled-jobs) if you want the
+   maintenance job to run more often than that.
 4. Run the migrations against your production Supabase project.
 5. Create the first administrator (above).
 
@@ -300,7 +398,7 @@ Two requirements:
 
 - The proxy must set `X-Forwarded-For`, or rate limiting degrades to
   per-instance rather than per-origin.
-- Register the cron yourself (see above).
+- Register both crons yourself (see above).
 
 ### Post-deploy checklist
 
@@ -311,7 +409,11 @@ Two requirements:
 - [ ] **Sync Instagram Now** succeeds and posts appear on `/latest`
 - [ ] A test application submits and is visible in the console
 - [ ] `/application-status` finds that application with its reference + email
+- [ ] The receipt email arrives, and **Admin → Dashboard → Email** shows it sent
+- [ ] Approving that test application sends the approval message
+- [ ] `curl -fsS https://your-domain.com/api/health` returns `{"status":"ok"}`
 - [ ] `curl -I https://your-domain.com` shows the CSP and HSTS headers
+- [ ] Delete the test application once you are satisfied
 
 ---
 
@@ -340,12 +442,15 @@ against the Auth server rather than trusting the cookie's contents.
 
 ### Database
 
-- RLS enabled on all 9 tables, with the permissive default grants **revoked**.
+- RLS enabled on all 10 tables, with the permissive default grants **revoked**.
 - Anonymous visitors can read exactly two things: published Instagram posts and
   settings flagged `is_public`. Nothing else.
 - No browser role can write to `applications`, `application_notes`,
-  `application_status_history` or `audit_logs` — ever. Those writes happen only
-  through `SECURITY DEFINER` functions granted to `service_role` alone.
+  `application_status_history`, `audit_logs` or `email_deliveries` — ever. Those
+  writes happen only through `SECURITY DEFINER` functions granted to
+  `service_role` alone. Even a signed-in administrator's session can only
+  *read* the mail log, so a compromised admin session cannot forge or erase
+  delivery history.
 - Every function pins `search_path` so it cannot be hijacked.
 - `ALTER DEFAULT PRIVILEGES` ensures new tables are not silently exposed.
 
@@ -361,6 +466,12 @@ against the Auth server rather than trusting the cookie's contents.
 - Rejection reasons reach an applicant only when an administrator explicitly
   publishes one.
 - Internal notes have no applicant-facing path at all.
+- Outbound mail has no free-text recipient anywhere: applicant messages go to
+  the address on the application, staff messages to active administrators read
+  from `admin_profiles`. The platform cannot be used as an open relay.
+- A rejection email re-reads the "visible to applicant" flag from the database
+  rather than trusting the request that triggered it, so an internal-only reason
+  cannot leak through the mailer.
 
 ### Input
 
@@ -396,9 +507,16 @@ against the Auth server rather than trusting the cookie's contents.
   for client code to reach a secret. This is enforced by the compiler, and it
   caught a real leak during development.
 - No screen displays a credential; no endpoint returns one.
-- Instagram and Graph errors pass through `redactSecrets()` before they are
-  logged or stored.
+- Instagram, Graph and mail-provider errors pass through `redactSecrets()`
+  before they are logged or stored — including the error text written to
+  `email_deliveries.last_error`, which administrators can read.
+- `EMAIL_FROM` and the mail API key are environment-only, never settings, so
+  console access cannot re-point the platform's mail.
+- `EMAIL_API_BASE_URL` refuses any non-HTTPS origin that is not loopback, so a
+  typo cannot send the API key over plaintext.
 - The admin dashboard reports only whether a variable is *present*, by name.
+- `/api/health` is unauthenticated and therefore returns nothing but liveness —
+  no version, no environment names, no configuration detail, no error text.
 
 ### Headers
 
@@ -441,7 +559,7 @@ Passwords, tokens and keys are never logged.
 ### Row Level Security
 
 A complete, runnable suite lives at `supabase/tests/rls_verification.sql`. It
-seeds fixtures, asserts 25 guarantees as `anon`, as a signed-in non-admin, as an
+seeds fixtures, asserts 75 guarantees as `anon`, as a signed-in non-admin, as an
 admin and as a super admin, then **rolls back** — safe against a real project.
 
 ```bash
@@ -456,6 +574,15 @@ admin can read but cannot write directly; that an ordinary admin cannot
 self-promote; that a super admin cannot lock themselves out; that the status
 lookup needs both reference and email; and that duplicates are refused by the
 database itself.
+
+It also covers the mail and housekeeping layer: that queueing is idempotent and
+normalises the recipient; that claiming a message counts the attempt, backs off
+on a retryable failure and goes terminal when the budget is spent or the error
+is a 4xx; that only an administrator can read the delivery log and even they
+cannot insert, update or delete in it; that anonymous callers can neither queue
+mail, claim it, harvest administrator addresses nor purge the audit trail; and
+that housekeeping deletes expired rate-limit windows and old sent mail while
+leaving live windows, recent audit entries and still-pending mail alone.
 
 Every assertion prints `PASS` or aborts the run.
 
@@ -497,6 +624,28 @@ Against a production build, with the results that shaped the final code:
 | Status lookup: hit / miss / malformed | Identical body, ~410 ms each |
 | Every page with the database unreachable | 200, designed empty states |
 
+Email and housekeeping were verified the same way — a production build against
+real PostgreSQL, with a Resend-shaped stub standing in for the provider so
+failure modes could actually be triggered:
+
+| Check | Result |
+| --- | --- |
+| Submission with the mailer healthy | Receipt + admin alert, correct recipients |
+| Reference in the HTML *and* the text part | Present in both |
+| API key in the request | `Authorization: Bearer …` only — absent from every body |
+| Refused duplicate submission | No extra mail |
+| Submission while the provider returns 503 | Submission still 200; nothing delivered; queued |
+| Maintenance cron after that outage | Delivered the backlog |
+| Provider returns 422 | Terminal after one attempt, reason recorded |
+| `under_review` / reset to pending | No mail, by design |
+| Rejection with an internal-only reason | Reason absent from the HTML and the text part |
+| Rejection with a shared reason | Reason present |
+| Approve, then approve again | Exactly one message |
+| Cron without / with a wrong secret | 401, secret not echoed |
+| Expired rate-limit rows | Purged; live windows untouched |
+| `/api/health` | 200, and carries no configuration detail |
+| Admin dashboard rendered HTML | No key, JWT, salt or cron secret anywhere in it |
+
 ---
 
 ## Project structure
@@ -511,7 +660,8 @@ src/
     api/
       applications/      public submission + status lookup
       admin/             admin-only; each route authorises independently
-      cron/              scheduled sync, shared-secret protected
+      cron/              scheduled sync + maintenance, shared-secret protected
+      health/            unauthenticated liveness probe for an uptime monitor
   components/
     brand/               logo, Instagram glyph
     ui/                  design-system primitives
@@ -521,10 +671,12 @@ src/
   lib/
     supabase/            server (RLS) · public (cacheable) · admin (privileged)
     instagram/           Graph client · sync engine · error normalisation
+    email/               provider · templates · queue and retry · admin reads
     env.ts               server-only configuration accessor
     auth.ts              the authorization guards
     validation.ts        Zod schemas shared by client and server
     rate-limit.ts        durable fixed-window limiter
+    cron.ts              constant-time shared-secret check for scheduled jobs
     sanitize.ts          normalisation, redaction, CSV escaping
   proxy.ts               CSP nonce + session refresh + admin redirect
 supabase/
