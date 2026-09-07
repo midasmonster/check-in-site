@@ -1,0 +1,505 @@
+@import 'tailwindcss';
+
+/* ==========================================================================
+   V1 SPOTTING — DESIGN SYSTEM
+   Restrained, cinematic, monochrome. Black / white / off-white / greys.
+   No blue. No gradients-as-decoration. Contrast and typography do the work.
+   ========================================================================== */
+
+@theme {
+  /* --- Ink scale (the single neutral ramp the whole product is built on) --- */
+  --color-ink-950: #050505;
+  --color-ink-925: #08080a;
+  --color-ink-900: #0b0b0d;
+  --color-ink-850: #101012;
+  --color-ink-800: #141417;
+  --color-ink-750: #1a1a1e;
+  --color-ink-700: #212126;
+  --color-ink-600: #2c2c32;
+  --color-ink-500: #3d3d45;
+  --color-ink-400: #5a5a64;
+  --color-ink-350: #77777f;
+  --color-ink-300: #93939b;
+  --color-ink-250: #adadb4;
+  --color-ink-200: #c6c6cb;
+  --color-ink-150: #d9d9dc;
+  --color-ink-100: #e6e6e8;
+  --color-ink-50: #f1f1f0;
+
+  /* --- Paper (the light half of the editorial rhythm) --- */
+  --color-bone: #faf9f6;
+  --color-bone-dim: #f3f2ee;
+  --color-paper: #ffffff;
+
+  /* --- Functional status colours. Admin surfaces only, used as small dots
+         and hairlines so the product never reads as "colourful". --- */
+  --color-status-pending: #8b8b93;
+  --color-status-review: #c99a3f;
+  --color-status-approved: #4f9d69;
+  --color-status-rejected: #b5544f;
+
+  /* --- Typography --- */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: var(--font-mono-jb), ui-monospace, SFMono-Regular, 'SF Mono',
+    Menlo, Consolas, monospace;
+
+  /* Display sizes — editorial, tightly tracked */
+  --text-display-xs: 1.75rem;
+  --text-display-xs--line-height: 1.05;
+  --text-display-xs--letter-spacing: -0.03em;
+  --text-display-sm: 2.5rem;
+  --text-display-sm--line-height: 1.02;
+  --text-display-sm--letter-spacing: -0.035em;
+  --text-display-md: 3.5rem;
+  --text-display-md--line-height: 0.98;
+  --text-display-md--letter-spacing: -0.04em;
+  --text-display-lg: 5rem;
+  --text-display-lg--line-height: 0.94;
+  --text-display-lg--letter-spacing: -0.045em;
+  --text-display-xl: 7rem;
+  --text-display-xl--line-height: 0.9;
+  --text-display-xl--letter-spacing: -0.05em;
+
+  /* --- Motion: 150–400ms, natural easing --- */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
+
+  --animate-fade-in: fade-in 400ms var(--ease-out-quint) both;
+  --animate-rise: rise 500ms var(--ease-out-quint) both;
+  --animate-rise-sm: rise-sm 350ms var(--ease-out-quint) both;
+  --animate-scale-in: scale-in 220ms var(--ease-out-quint) both;
+  --animate-sweep: sweep 14s linear infinite;
+  --animate-drift: drift 26s linear infinite;
+  --animate-pulse-dot: pulse-dot 2.4s var(--ease-in-out-quart) infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 20px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes rise-sm {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  /* Aircraft silhouette crossing the frame — the only ambient motion. */
+  @keyframes sweep {
+    0% {
+      transform: translate3d(-18vw, 0, 0);
+      opacity: 0;
+    }
+    8% {
+      opacity: 0.5;
+    }
+    88% {
+      opacity: 0.5;
+    }
+    100% {
+      transform: translate3d(118vw, -6vh, 0);
+      opacity: 0;
+    }
+  }
+  /* Slow horizon drift for the radar/altitude grid. */
+  @keyframes drift {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-80px, 0, 0);
+    }
+  }
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* ==========================================================================
+   BASE
+   ========================================================================== */
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --header-h: 4rem;
+  }
+
+  @media (min-width: 1024px) {
+    :root {
+      --header-h: 4.75rem;
+    }
+  }
+
+  * {
+    border-color: --alpha(var(--color-ink-50) / 10%);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    scroll-padding-top: calc(var(--header-h) + 1.5rem);
+  }
+
+  body {
+    background-color: var(--color-ink-950);
+    color: var(--color-ink-100);
+    font-family: var(--font-sans);
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  /* Headlines are the brand. Always tight, always deliberate. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* A single, consistent, high-contrast focus ring everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-bone);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  /* On light (bone) surfaces the ring inverts so it stays visible. */
+  .surface-light :focus-visible {
+    outline-color: var(--color-ink-950);
+  }
+
+  ::selection {
+    background-color: var(--color-bone);
+    color: var(--color-ink-950);
+  }
+
+  .surface-light ::selection {
+    background-color: var(--color-ink-950);
+    color: var(--color-bone);
+  }
+
+  /* Firefox scrollbar */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink-600) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-700);
+    border: 3px solid var(--color-ink-950);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-ink-500);
+  }
+
+  /* Remove the number-input spinners in the admin filters. */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}
+
+/* ==========================================================================
+   UTILITIES
+   ========================================================================== */
+
+@utility container-page {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+  max-width: 88rem;
+
+  @media (min-width: 640px) {
+    padding-inline: 2rem;
+  }
+  @media (min-width: 1280px) {
+    padding-inline: 3.5rem;
+  }
+}
+
+@utility container-prose {
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+  max-width: 46rem;
+
+  @media (min-width: 640px) {
+    padding-inline: 2rem;
+  }
+}
+
+/* Small uppercase label used as a section eyebrow — an aviation-panel detail. */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+/* Hairline rules — the primary structural device of the whole design. */
+@utility hairline {
+  border-color: --alpha(var(--color-ink-50) / 12%);
+}
+
+@utility hairline-strong {
+  border-color: --alpha(var(--color-ink-50) / 22%);
+}
+
+/* Light editorial band. Flips the palette without changing the components. */
+@utility surface-light {
+  background-color: var(--color-bone);
+  color: var(--color-ink-900);
+}
+
+/* Faint engineering grid, used behind the hero and the admin shell. */
+@utility grid-field {
+  background-image:
+    linear-gradient(to right, --alpha(var(--color-ink-50) / 4%) 1px, transparent 1px),
+    linear-gradient(to bottom, --alpha(var(--color-ink-50) / 4%) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+
+/* Text that should never be selected/copied accidentally (decorative). */
+@utility decorative {
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   MOTION PREFERENCES — honoured globally, not per-component.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Reveal-on-scroll elements must never be left invisible. */
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Scroll reveal: elements start hidden and are released by IntersectionObserver.
+   If JS never runs, the `noscript` rule below still shows them. */
+[data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 600ms var(--ease-out-quint),
+    transform 600ms var(--ease-out-quint);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+[data-reveal='shown'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: auto;
+}
+
+/* Progressive enhancement: without JS everything is visible immediately. */
+@media (scripting: none) {
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Print: the legal pages should print cleanly. */
+@media print {
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  /* Scroll-revealed sections have never intersected the viewport when a page
+     is printed, so without this the printout comes out mostly blank. */
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  [data-print-hide] {
+    display: none !important;
+  }
+}
+
+/* The entry curtain is dismissed with JavaScript, so it must never appear for
+   a visitor who has none - they would have no way past it. */
+@media (scripting: none) {
+  .enter-gate {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   LEGAL PROSE
+   Used by /privacy and /terms. Keeps long-form copy readable without pulling
+   in a typography plugin, and stays inside the same type scale as everything
+   else.
+   ========================================================================== */
+
+@utility legal-prose {
+  color: var(--color-ink-300);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+
+  & h2 {
+    margin-block: 3rem 1rem;
+    color: var(--color-bone);
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    scroll-margin-top: calc(var(--header-h) + 2rem);
+  }
+
+  & h2:first-child {
+    margin-top: 0;
+  }
+
+  & h3 {
+    margin-block: 2rem 0.75rem;
+    color: var(--color-ink-100);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  & p {
+    margin-block: 1rem;
+  }
+
+  & ul,
+  & ol {
+    margin-block: 1rem;
+    padding-inline-start: 1.25rem;
+    display: grid;
+    gap: 0.625rem;
+  }
+
+  & ul {
+    list-style: none;
+    padding-inline-start: 0;
+  }
+
+  & ul > li {
+    position: relative;
+    padding-inline-start: 1.25rem;
+  }
+
+  & ul > li::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.75em;
+    width: 0.375rem;
+    height: 1px;
+    background: --alpha(var(--color-ink-50) / 40%);
+  }
+
+  & ol {
+    list-style: decimal;
+  }
+
+  & ol > li::marker {
+    color: var(--color-ink-500);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & strong {
+    color: var(--color-ink-100);
+    font-weight: 600;
+  }
+
+  & a {
+    color: var(--color-bone);
+    text-decoration: underline;
+    text-decoration-color: --alpha(var(--color-ink-50) / 35%);
+    text-underline-offset: 4px;
+    transition: text-decoration-color 200ms var(--ease-out-quint);
+  }
+
+  & a:hover {
+    text-decoration-color: var(--color-bone);
+  }
+
+  & hr {
+    margin-block: 2.5rem;
+    border: 0;
+    border-top: 1px solid --alpha(var(--color-ink-50) / 12%);
+  }
+}
