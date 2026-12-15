@@ -1,0 +1,6 @@
+https://shotbymason.com/fonts/geist-mono-400.woff2
+https://shotbymason.com/fonts/geist-mono-500.woff2
+https://shotbymason.com/fonts/satoshi-700.woff2
+https://shotbymason.com/fonts/manrope-latin-var.woff2
+https://shotbymason.com/fonts/bebas-neue-400.woff2
+https://shotbymason.com/fonts/satoshi-500.woff2

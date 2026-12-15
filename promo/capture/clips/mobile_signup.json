@@ -1,0 +1,17 @@
+{
+ "frames": 1361,
+ "duration": 23.0490779876709,
+ "fps": 59.04791509352382,
+ "firstFrameOffset": 0.017407894134521484,
+ "marks": {
+  "hero": 0,
+  "tap_enter": 1.2,
+  "signup_page": 4.95,
+  "type_email": 6.63,
+  "tap_terms": 9.656,
+  "type_pw": 11.674,
+  "type_pw2": 17.524,
+  "create_btn": 20.957,
+  "end": 22.757
+ }
+}

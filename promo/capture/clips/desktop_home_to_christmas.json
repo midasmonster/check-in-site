@@ -1,0 +1,16 @@
+{
+ "frames": 1323,
+ "duration": 39.01800203323364,
+ "fps": 33.90742557430626,
+ "firstFrameOffset": 0.03671002388000488,
+ "marks": {
+  "home": 0,
+  "scroll_home": 7.489,
+  "hover_enter": 20.336,
+  "click_enter": 20.786,
+  "christmas_loaded": 21.23,
+  "scroll_doors": 26.826,
+  "doors": 29.168,
+  "doors_end": 37.905
+ }
+}

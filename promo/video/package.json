@@ -1,0 +1,19 @@
+{
+  "name": "shot-by-mason-christmas-unlocked-2026",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts ChristmasUnlocked out/ShotByMason_ChristmasUnlocked_2026_1080x1920_60fps.mp4 --audio-codec aac --audio-bitrate 320k",
+    "stills": "node scripts/stills.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/media-utils": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "4.0.550"
+  }
+}

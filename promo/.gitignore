@@ -1,0 +1,15 @@
+video/node_modules/
+video/out/
+video/qa/
+video/render.log
+# Licensed music (Scream & Shout) and anything containing it stays out of the repo
+audio/music_full.wav
+audio/music_bed.wav
+audio/mix_pre.wav
+audio/mix.wav
+audio/ln.json
+video/public/audio/mix.wav
+audio/vo_raw.wav
+capture/*.png
+audio/lyrics.json
+capture/clips/*.mp4
